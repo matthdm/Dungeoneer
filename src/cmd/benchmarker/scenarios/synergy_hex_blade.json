@@ -1,41 +1,13 @@
 {
-  "name": "Synergy: Hex Blade (Rend) — Floor 5",
+  "name": "Synergy: Hex Blade (Rend)",
   "class": "knight",
-  "artifacts": [
-    "chaos_ray",
-    "ironbreaker_gauntlets",
-    "slash_combo",
-    "",
-    "",
-    "",
-    ""
-  ],
-  "stats": {
-    "Strength": 14,
-    "Dexterity": 8,
-    "Vitality": 14,
-    "Intelligence": 8,
-    "Luck": 8
-  },
-  "skill_rotation": [
-    "slot_2",
-    "slot_3",
-    "slot_1",
-    "auto",
-    "slot_3",
-    "auto"
-  ],
-  "stat_priority": [
-    "str",
-    "vit",
-    "str"
-  ],
-  "floor": 5,
+  "artifacts": ["chaos_ray", "ironbreaker_gauntlets", "soul_harvest", "iron_will_band", "quicksilver_talisman", "marrow_ring"],
+  "stats": { "Strength": 14, "Dexterity": 8, "Vitality": 14, "Intelligence": 8, "Luck": 8 },
+  "skill_rotation": ["slot_1", "slot_2"],
+  "stat_priority": ["str", "vit", "str"],
+  "floor": 6,
   "biome": "crypt",
-  "enemy_pool": [
-    "melee",
-    "ranged",
-    "elite"
-  ],
-  "iterations": 1000
+  "enemy_pool": ["melee", "ranged", "elite"],
+  "iterations": 500,
+  "mode": "run"
 }

@@ -1,12 +1,12 @@
 package hud
 
 import (
+	"image"
 	"image/color"
 
+	"dungeoneer/ui/skin"
+
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text"
-	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/basicfont"
 )
 
 // BossHealthBar renders a wide health bar at the top of the screen for boss fights.
@@ -25,42 +25,34 @@ func (b *BossHealthBar) Draw(screen *ebiten.Image, screenW int) {
 		return
 	}
 
-	barW := float32(screenW) * 0.6
-	barH := float32(12)
-	x := (float32(screenW) - barW) / 2
-	y := float32(30)
+	barW := screenW * 55 / 100
+	x := (screenW - barW) / 2
+	y := 58
 
-	// Background (dark).
-	vector.DrawFilledRect(screen, x, y, barW, barH, color.RGBA{30, 30, 30, 220}, false)
+	// Name and title above the bar.
+	skin.TextCentered(screen, b.Name, skin.Heading, screenW/2, y-44, skin.GoldBright)
+	if b.Title != "" {
+		skin.TextCentered(screen, b.Title, skin.Small, screenW/2, y-20, skin.Dim)
+	}
 
-	// Fill (red → orange → green based on HP%).
 	hpPct := float64(b.CurrentHP) / float64(b.MaxHP)
 	if hpPct < 0 {
 		hpPct = 0
 	}
-	fillW := float32(hpPct) * barW
-	fillColor := bossBarColor(hpPct)
-	vector.DrawFilledRect(screen, x, y, fillW, barH, fillColor, false)
+	bar := image.Rect(x, y, x+barW, y+14)
+	skin.Outline(screen, bar.Inset(-2), 2, skin.Bronze)
+	skin.Outline(screen, bar.Inset(-3), 1, color.NRGBA{0, 0, 0, 255})
+	c := bossBarColor(hpPct)
+	skin.Bar(screen, bar, hpPct, color.NRGBA{c.R, c.G, c.B, 255})
 
 	// Phase markers (notches).
 	for _, pct := range b.PhaseMarkers {
-		mx := x + float32(pct)*barW
-		vector.DrawFilledRect(screen, mx-1, y, 2, barH, color.RGBA{255, 255, 255, 180}, false)
+		mx := x + int(pct*float64(barW))
+		skin.Fill(screen, image.Rect(mx-1, y-3, mx+1, y+17), skin.GoldBright)
 	}
-
-	// Border.
-	vector.StrokeRect(screen, x, y, barW, barH, 1, color.RGBA{200, 200, 200, 255}, false)
-
-	// Name and title above bar.
-	label := b.Name
-	if b.Title != "" {
-		label = b.Name + " — " + b.Title
-	}
-	face := basicfont.Face7x13
-	textW := len(label) * 7 // approximate width
-	tx := (screenW - textW) / 2
-	ty := int(y) - 6
-	text.Draw(screen, label, face, tx, ty, color.RGBA{220, 200, 180, 255})
+	// End caps.
+	skin.Diamond(screen, float32(x-4), float32(y+7), 7, skin.Gold)
+	skin.Diamond(screen, float32(x+barW+4), float32(y+7), 7, skin.Gold)
 }
 
 // bossBarColor returns a fill color based on HP percentage.

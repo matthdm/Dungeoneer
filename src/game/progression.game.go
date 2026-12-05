@@ -2,6 +2,7 @@ package game
 
 import (
 	"dungeoneer/audio"
+	"dungeoneer/combat"
 	"dungeoneer/entities"
 	"dungeoneer/items"
 	"dungeoneer/progression"
@@ -47,7 +48,7 @@ func (g *Game) awardGold(m *entities.Monster) {
 }
 
 // levelUpHealPct is the share of max HP restored on gaining a level.
-const levelUpHealPct = 40
+const levelUpHealPct = combat.LevelUpHealPct
 
 func (g *Game) awardEXP(m *entities.Monster) {
 	if g.player == nil || m == nil {

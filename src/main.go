@@ -22,6 +22,7 @@ func main() {
 	autoExplore := flag.Bool("autoplay-explore", true, "Dev: autoplay visits every room before the exit")
 	autoLoadout := flag.String("autoplay-loadout", "", "Dev: comma-separated artifact IDs the bot starts with")
 	autoSpeed := flag.Int("autoplay-speed", 1, "Dev: autoplay speed multiplier")
+	uiShots := flag.String("ui-shots", "", "Dev: directory to save a screenshot of every menu to, then exit")
 	flag.Parse()
 
 	ebiten.SetWindowTitle("Dungeoneer")
@@ -44,6 +45,10 @@ func main() {
 		if *autoSpeed > 1 {
 			ebiten.SetTPS(60 * *autoSpeed)
 		}
+	}
+
+	if *uiShots != "" {
+		g.EnableUIShots(*uiShots)
 	}
 
 	if err = ebiten.RunGame(g); err != nil {

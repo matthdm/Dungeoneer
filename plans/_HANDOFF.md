@@ -71,6 +71,17 @@ Matthew asked for it after playing the redrawn spells (he liked them, the grappl
 - **Can start without him:** option D. It changes no layout if done carefully, and `levels/determinism_test.go` will say so. It is a precondition for the others.
 - **Watch:** this is the riskiest of the four. Decoration, the vault stair, chests, NPC placement and the bot all assume today's rooms; the floor-7 doorway stall is still unexplained. Run the plan's tests on 100 seeds per biome and several full bot runs before calling anything done.
 
+### Also designed 2026-12-05, outside the four: `QS1-quest-system.md`
+
+Design only; nothing is built. Read `QS1-HANDOFF.md` first.
+
+- **What happened:** Matthew asked for a quest system from his lore, liked the quest log's layout and rejected the first 31 quests. He then said "resolve the conflicts… I really need the quests to capture the true spirit of the philosophy of the game." In a second session the agent read `design-docs/lore/`, ruled on every open conflict and rewrote the plan.
+- **The rulings (Matthew has not read them):** the lore folder wins over the text in the game, so Varn's thirteen dialogue trees are to be rewritten from `characters/varn.md`; quests have five beats (the ask, the use, what it left, the absence, the return) and their log entries never close; no Reach number, meter or score anywhere; plan `10B`'s alignment score is cut in favour of a ledger of what the player did.
+- **The quest set:** Varn V1–V7 and one quest for each of the five minor souls, playable with what the game has. Seris, Mira and Kael are an outline for `10A`.
+- **Changed files:** `QS1-quest-system.md` (rewritten), `QS1-HANDOFF.md`, `design-docs/mockups/quest-log.html` (wording and sample data; layout unchanged), a row in `_QUEUE.md`, an entry and a table row in `CLAUDE.md`, and a one-line canon note at the top of `10A`, `10B` and `LR1`. Nothing under `src/` or `design-docs/lore/`.
+- **Blocked on:** Matthew's answers to the plan's seven open questions. After that, one draft file of every line for his approval. The engine and log can start once the rulings are approved.
+- **Affects other plans:** LR1's 40-entry draft must follow ruling 1 (which `lore.json` entries stay, go, or become the Mad Scholar's accounts). Do not build `10B`'s alignment system before Matthew answers.
+
 ## Other open items
 
 ### Hub (`HP1-hub-polish.md`)

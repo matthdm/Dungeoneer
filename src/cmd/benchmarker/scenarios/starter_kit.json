@@ -1,0 +1,13 @@
+{
+  "name": "Starter Kit",
+  "class": "mage",
+  "artifacts": ["arcane_spray", "fireball"],
+  "stats": { "Strength": 1, "Dexterity": 1, "Vitality": 1, "Intelligence": 1, "Luck": 1 },
+  "floor": 6,
+  "biome": "crypt",
+  "enemy_pool": ["melee", "ranged"],
+  "iterations": 500,
+  "skill_rotation": ["slot_2", "slot_1"],
+  "stat_priority": ["int", "vit", "int"],
+  "mode": "run"
+}

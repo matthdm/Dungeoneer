@@ -2,12 +2,12 @@ package ui
 
 import (
 	"dungeoneer/items"
+	"dungeoneer/ui/skin"
+	"image"
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // ArtifactLoadout is the pre-run screen where the player selects which
@@ -129,16 +129,11 @@ func (al *ArtifactLoadout) Update() bool {
 
 		// Mouse click in picker.
 		if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-			px, py, pw, _ := al.pickerBounds()
-			listY := py + 36
-			rowH := 22
+			px, _, pw, _ := al.pickerBounds()
 			if mx >= px && mx <= px+pw {
-				relY := my - listY
-				if relY >= 0 {
-					row := relY / rowH
-					idx := al.pickerScroll + row
-					if idx >= 0 && idx < len(al.pickerEntries) {
-						al.PickerIdx = idx
+				for i := range al.pickerEntries {
+					if image.Pt(mx, my).In(al.pickerRow(i)) {
+						al.PickerIdx = i
 						al.confirmPickerSelection()
 						return true
 					}
@@ -215,42 +210,61 @@ func (al *ArtifactLoadout) confirmPickerSelection() {
 	al.ActiveSlot = -1
 }
 
+const (
+	loadoutPickerRows = 9
+	loadoutPickerRowH = 26
+	loadoutSlotW      = 190
+	loadoutSlotH      = 96
+	loadoutSlotGap    = 14
+)
+
 func (al *ArtifactLoadout) clampPickerScroll() {
-	const maxRows = 10
 	if al.PickerIdx < al.pickerScroll {
 		al.pickerScroll = al.PickerIdx
 	}
-	if al.PickerIdx >= al.pickerScroll+maxRows {
-		al.pickerScroll = al.PickerIdx - maxRows + 1
+	if al.PickerIdx >= al.pickerScroll+loadoutPickerRows {
+		al.pickerScroll = al.PickerIdx - loadoutPickerRows + 1
 	}
 }
 
-// slotBounds returns the bounding box for slot i in the 2×3 grid.
+func (al *ArtifactLoadout) window() image.Rectangle {
+	return skin.Centered(al.screenW, al.screenH, 3*loadoutSlotW+2*loadoutSlotGap+64, 2*loadoutSlotH+loadoutSlotGap+190)
+}
+
+// slotBounds returns the screen rect for slot index 0–5: two rows of three.
 func (al *ArtifactLoadout) slotBounds(slot int) (x, y, w, h int) {
-	const slotW, slotH = 130, 80
-
-	gridStartX := (al.screenW - (slotW*3 + 20)) / 2
-	gridStartY := al.screenH/2 - 110
-
-	col := slot % 3
-	row := slot / 3
-	return gridStartX + col*(slotW+10), gridStartY + row*(slotH+10), slotW, slotH
+	win := al.window()
+	gx := win.Min.X + 32
+	gy := win.Min.Y + skin.TitleBarH + 36
+	col, row := slot%3, slot/3
+	return gx + col*(loadoutSlotW+loadoutSlotGap), gy + row*(loadoutSlotH+loadoutSlotGap), loadoutSlotW, loadoutSlotH
 }
 
 func (al *ArtifactLoadout) beginRunButtonBounds() (x, y, w, h int) {
-	return al.screenW - 160, al.screenH - 50, 140, 34
+	win := al.window()
+	return win.Max.X - 32 - 170, win.Max.Y - 62, 170, 36
 }
 
 func (al *ArtifactLoadout) backButtonBounds() (x, y, w, h int) {
-	return 20, al.screenH - 50, 100, 34
+	win := al.window()
+	return win.Min.X + 32, win.Max.Y - 62, 110, 36
 }
 
-// pickerBounds returns the bounding box of the picker overlay.
 func (al *ArtifactLoadout) pickerBounds() (x, y, w, h int) {
-	w, h = 320, 280
-	x = (al.screenW - w) / 2
-	y = (al.screenH - h) / 2
-	return
+	r := skin.Centered(al.screenW, al.screenH, 380, skin.TitleBarH+loadoutPickerRows*loadoutPickerRowH+54)
+	return r.Min.X, r.Min.Y, r.Dx(), r.Dy()
+}
+
+// pickerRow is where picker entry i is drawn, or an empty rectangle if it is
+// scrolled out of view. Update and Draw both use it.
+func (al *ArtifactLoadout) pickerRow(i int) image.Rectangle {
+	vis := i - al.pickerScroll
+	if vis < 0 || vis >= loadoutPickerRows {
+		return image.Rectangle{}
+	}
+	px, py, pw, _ := al.pickerBounds()
+	y := py + skin.TitleBarH + 4 + vis*loadoutPickerRowH
+	return image.Rect(px+14, y, px+pw-20, y+loadoutPickerRowH-2)
 }
 
 // Draw renders the loadout screen.
@@ -258,146 +272,126 @@ func (al *ArtifactLoadout) Draw(screen *ebiten.Image) {
 	if !al.Visible {
 		return
 	}
+	mx, my := ebiten.CursorPosition()
+	pt := image.Pt(mx, my)
 
-	// Full-screen dark overlay.
-	vector.DrawFilledRect(screen, 0, 0, float32(al.screenW), float32(al.screenH), color.NRGBA{5, 5, 10, 220}, false)
+	skin.Veil(screen, 0.72)
+	win := al.window()
+	skin.PanelTitled(screen, win, "Prepare Your Arsenal")
+	skin.TextCentered(screen, "Choose up to six artifacts to carry into the dungeon.", skin.Small,
+		(win.Min.X+win.Max.X)/2, win.Min.Y+skin.TitleBarH+6, skin.Dim)
 
-	// Title.
-	title := "PREPARE YOUR ARSENAL"
-	ebitenutil.DebugPrintAt(screen, title, al.screenW/2-len(title)*4, 20)
-
-	// Subtitle hint.
-	ebitenutil.DebugPrintAt(screen, "Click a slot to assign an artifact.  Right-click to clear.", al.screenW/2-180, 38)
-
-	// Draw the 6 slots.
 	for i := 0; i < 6; i++ {
-		al.drawSlot(screen, i)
+		al.drawSlot(screen, i, pt)
 	}
 
-	// "Begin Run" button.
+	_, by, _, _ := al.backButtonBounds()
+	skin.RulePlain(screen, win.Min.X+18, by-16, win.Dx()-36)
+	skin.HintsCentered(screen, (win.Min.X+win.Max.X)/2, by+9, "Click", "Assign", "Right-click", "Clear")
+
 	bx, by, bw, bh := al.beginRunButtonBounds()
-	vector.DrawFilledRect(screen, float32(bx), float32(by), float32(bw), float32(bh), color.RGBA{30, 120, 50, 255}, false)
-	vector.StrokeRect(screen, float32(bx), float32(by), float32(bw), float32(bh), 2, color.RGBA{80, 220, 100, 255}, false)
-	ebitenutil.DebugPrintAt(screen, "Begin Run", bx+bw/2-36, by+10)
-
-	// "Back" button.
+	begin := image.Rect(bx, by, bx+bw, by+bh)
+	skin.Button(screen, begin, "Begin Run", !al.PickerOpen && pt.In(begin), false)
 	cx, cy, cw, ch := al.backButtonBounds()
-	vector.DrawFilledRect(screen, float32(cx), float32(cy), float32(cw), float32(ch), color.RGBA{50, 50, 50, 255}, false)
-	vector.StrokeRect(screen, float32(cx), float32(cy), float32(cw), float32(ch), 2, color.RGBA{120, 120, 120, 255}, false)
-	ebitenutil.DebugPrintAt(screen, "Back", cx+cw/2-14, cy+10)
+	back := image.Rect(cx, cy, cx+cw, cy+ch)
+	skin.Button(screen, back, "Back", !al.PickerOpen && pt.In(back), false)
 
-	// Picker overlay (drawn on top).
 	if al.PickerOpen {
-		al.drawPicker(screen)
+		al.drawPicker(screen, pt)
 	}
 }
 
-func (al *ArtifactLoadout) drawSlot(screen *ebiten.Image, slot int) {
+// drawSlot renders one loadout slot.
+func (al *ArtifactLoadout) drawSlot(screen *ebiten.Image, slot int, pt image.Point) {
 	sx, sy, sw, sh := al.slotBounds(slot)
+	r := image.Rect(sx, sy, sx+sw, sy+sh)
 	id := al.Loadout[slot]
-
-	bgClr := color.RGBA{20, 18, 30, 220}
-	borderClr := color.RGBA{80, 80, 100, 200}
-	if al.ActiveSlot == slot {
-		borderClr = color.RGBA{220, 200, 80, 255}
-	}
-
-	vector.DrawFilledRect(screen, float32(sx), float32(sy), float32(sw), float32(sh), bgClr, false)
-	vector.StrokeRect(screen, float32(sx), float32(sy), float32(sw), float32(sh), 2, borderClr, false)
-
-	if id == "" {
-		ebitenutil.DebugPrintAt(screen, itoa(slot+1), sx+4, sy+4)
-		ebitenutil.DebugPrintAt(screen, "Empty", sx+sw/2-18, sy+sh/2-6)
-		return
-	}
+	hot := al.ActiveSlot == slot || (!al.PickerOpen && pt.In(r))
 
 	tmpl, ok := items.Registry[id]
+	rim := skin.Alpha(skin.GoldDim, 0.8)
+	if ok {
+		dc := domainColor(tmpl.ArtifactDomain)
+		rim = color.NRGBA{dc.R, dc.G, dc.B, 255}
+	}
+	skin.Slot(screen, r, rim, hot)
+	skin.Text(screen, itoa(slot+1), skin.Small, sx+8, sy+6, skin.Faint)
+
+	if id == "" {
+		skin.TextCentered(screen, "Empty", skin.Label, sx+sw/2, sy+sh/2-10, skin.Faint)
+		return
+	}
 	if !ok {
-		ebitenutil.DebugPrintAt(screen, "Unknown", sx+4, sy+4)
+		skin.TextCentered(screen, "Unknown artifact", skin.Small, sx+sw/2, sy+sh/2-8, skin.Bad)
 		return
 	}
 
-	// Icon (if available).
+	// Icon on the left, name and domain beside it, what it does underneath.
+	tx := sx + 22
 	if tmpl.Icon != nil {
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(float64(sx+4), float64(sy+4))
-		screen.DrawImage(tmpl.Icon, op)
+		skin.Icon(screen, tmpl.Icon, image.Rect(sx+20, sy+10, sx+68, sy+58), 1)
+		tx = sx + 76
 	}
-
-	// Name.
-	ebitenutil.DebugPrintAt(screen, tmpl.Name, sx+4, sy+4)
-
-	// Domain badge.
+	nameClr := skin.Parchment
+	if tmpl.IsElite {
+		nameClr = skin.GoldBright
+	}
+	lines := skin.Wrap(tmpl.Name, skin.Bold, sx+sw-8-tx)
+	for i, ln := range lines {
+		if i == 2 {
+			break
+		}
+		skin.Text(screen, ln, skin.Bold, tx, sy+10+i*17, nameClr)
+	}
 	dc := domainColor(tmpl.ArtifactDomain)
-	vector.DrawFilledRect(screen, float32(sx+4), float32(sy+20), 8, 8, dc, false)
-	ebitenutil.DebugPrintAt(screen, tmpl.ArtifactDomain, sx+16, sy+18)
+	domainPip(screen, tx+5, sy+56, dc)
+	skin.Text(screen, tmpl.ArtifactDomain, skin.Small, tx+16, sy+49, skin.Mix(color.NRGBA{dc.R, dc.G, dc.B, 255}, skin.Parchment, 0.45))
 
-	// Effect one-liner.
-	if tmpl.Effect != nil {
-		ef := tmpl.Effect
-		line := formatTrigger(ef.Trigger) + ": " + formatEffectType(ef.Type)
-		ebitenutil.DebugPrintAt(screen, line, sx+4, sy+sh-16)
-	} else if tmpl.GrantsAbility != "" {
-		ebitenutil.DebugPrintAt(screen, "Ability: "+tmpl.GrantsAbility, sx+4, sy+sh-16)
+	does := ""
+	if tmpl.GrantsAbility != "" {
+		does = "Grants " + tmpl.GrantsAbility
+	} else if tmpl.Effect != nil {
+		does = formatTrigger(tmpl.Effect.Trigger) + ": " + formatEffectType(tmpl.Effect.Type)
 	}
+	skin.Text(screen, skin.Fit(does, skin.Small, sw-20), skin.Small, sx+10, sy+sh-22, skin.Dim)
 }
 
-func (al *ArtifactLoadout) drawPicker(screen *ebiten.Image) {
+// drawPicker renders the artifact picker overlay.
+func (al *ArtifactLoadout) drawPicker(screen *ebiten.Image, pt image.Point) {
+	skin.Veil(screen, 0.35)
 	px, py, pw, ph := al.pickerBounds()
-	fpx, fpy, fpw, fph := float32(px), float32(py), float32(pw), float32(ph)
-
-	// Panel background.
-	vector.DrawFilledRect(screen, fpx, fpy, fpw, fph, color.NRGBA{10, 10, 25, 240}, false)
-	vector.StrokeRect(screen, fpx, fpy, fpw, fph, 2, color.RGBA{160, 140, 60, 255}, false)
-
-	// Title.
-	ebitenutil.DebugPrintAt(screen, "Select Artifact", px+8, py+8)
-	ebitenutil.DebugPrintAt(screen, "[Esc] Cancel  [Enter] Select", px+8, py+20)
-
-	// Divider.
-	vector.DrawFilledRect(screen, fpx+4, float32(py+34), fpw-8, 1, color.RGBA{80, 80, 80, 200}, false)
+	win := image.Rect(px, py, px+pw, py+ph)
+	skin.PanelTitled(screen, win, "Select Artifact")
+	skin.RulePlain(screen, px+18, py+ph-40, pw-36)
+	skin.HintsCentered(screen, px+pw/2, py+ph-30, "Enter", "Select", "Esc", "Cancel")
 
 	if len(al.pickerEntries) == 0 {
-		ebitenutil.DebugPrintAt(screen, "(no artifacts available)", px+8, py+46)
+		skin.TextCentered(screen, "No other artifacts to choose from.", skin.Body, px+pw/2, py+skin.TitleBarH+30, skin.Dim)
 		return
 	}
 
-	listY := py + 38
-	rowH := 22
-	maxRows := (ph - 46) / rowH
-
 	for i, e := range al.pickerEntries {
-		vis := i - al.pickerScroll
-		if vis < 0 || vis >= maxRows {
+		r := al.pickerRow(i)
+		if r.Empty() {
 			continue
 		}
-		ey := listY + vis*rowH
-
 		if i == al.PickerIdx {
-			vector.DrawFilledRect(screen, fpx+2, float32(ey-1), fpw-4, float32(rowH-2), color.RGBA{60, 50, 80, 200}, false)
+			skin.SelectRow(screen, r)
+		} else if pt.In(r) {
+			skin.HoverRow(screen, r)
 		}
-
-		// Domain badge.
 		dc := domainColor(e.tmpl.ArtifactDomain)
-		vector.DrawFilledRect(screen, float32(px+8), float32(ey+5), 8, 8, dc, false)
-
-		// Elite marker.
-		prefix := "  "
+		domainPip(screen, r.Min.X+12, r.Min.Y+r.Dy()/2, dc)
+		nameClr := skin.Parchment
 		if e.tmpl.IsElite {
-			prefix = "* "
+			nameClr = skin.GoldBright
 		}
-		ebitenutil.DebugPrintAt(screen, prefix+e.tmpl.Name, px+20, ey+2)
-		ebitenutil.DebugPrintAt(screen, e.tmpl.ArtifactDomain, px+pw-70, ey+2)
+		skin.Text(screen, skin.Fit(e.tmpl.Name, skin.Body, r.Dx()-110), skin.Body, r.Min.X+26, r.Min.Y+3, nameClr)
+		skin.TextRight(screen, e.tmpl.ArtifactDomain, skin.Small, r.Max.X-8, r.Min.Y+5, skin.Dim)
 	}
 
-	// Scroll indicator.
-	if len(al.pickerEntries) > maxRows {
-		barH := float32(ph-46) * float32(maxRows) / float32(len(al.pickerEntries))
-		var barY float32
-		if len(al.pickerEntries) > maxRows {
-			barY = float32(py+38) + float32(ph-46-int(barH))*float32(al.pickerScroll)/float32(len(al.pickerEntries)-maxRows)
-		}
-		vector.DrawFilledRect(screen, float32(px+pw-6), float32(py+38), 4, float32(ph-46), color.RGBA{40, 40, 40, 200}, false)
-		vector.DrawFilledRect(screen, float32(px+pw-6), barY, 4, barH, color.RGBA{160, 140, 100, 255}, false)
+	if n := len(al.pickerEntries); n > loadoutPickerRows {
+		track := image.Rect(px+pw-17, py+skin.TitleBarH+4, px+pw-12, py+skin.TitleBarH+4+loadoutPickerRows*loadoutPickerRowH)
+		skin.Scrollbar(screen, track, float64(al.pickerScroll)/float64(n-loadoutPickerRows), float64(loadoutPickerRows)/float64(n))
 	}
 }

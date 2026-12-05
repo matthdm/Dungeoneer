@@ -1,12 +1,13 @@
 {
-  "name": "Burn DoT — Floor 4",
+  "name": "Burn DoT",
   "class": "knight",
   "artifacts": ["ironbreaker_gauntlets", "ember_mantle", "arcane_tempo_ring", "resonance_crystal", "arcane_tempo_belt", "soul_harvest", ""],
   "stats": { "Strength": 8, "Dexterity": 8, "Vitality": 10, "Intelligence": 14, "Luck": 6 },
-  "floor": 4,
+  "floor": 6,
   "biome": "dungeon",
   "enemy_pool": ["melee", "ranged", "elite"],
-  "iterations": 1000,
+  "iterations": 500,
   "skill_rotation": ["slot_1", "auto", "auto", "auto"],
-  "stat_priority": ["str", "str", "vit"]
+  "stat_priority": ["str", "str", "vit"],
+  "mode": "run"
 }

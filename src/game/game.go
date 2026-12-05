@@ -76,8 +76,8 @@ type Game struct {
 	DevTools        *ui.DevOverlay
 	HUD             *hud.HUD
 	ShowHUD         bool
-	HeroPanel       *ui.HeroPanel
 	InventoryScreen *ui.InventoryScreen
+	Shots           *UIShots // dev: -ui-shots screenshot script; nil in normal play
 	ControlsMenu    *ui.ControlsMenu
 
 	Controls *controls.Controls
@@ -512,8 +512,6 @@ func NewGame(testLevel, screenshotFile string) (*Game, error) {
 
 	g.HUD = hud.New()
 	g.ShowHUD = true
-	panelRect := image.Rect(g.w/2-150, g.h/2-185, g.w/2+150, g.h/2+185)
-	g.HeroPanel = ui.NewHeroPanel(panelRect, g.player)
 	g.InventoryScreen = ui.NewInventoryScreen()
 	g.LoreLibrary = ui.NewLoreLibrary(640, 480)
 	g.LoreReader = ui.NewLoreReader(640, 480)
@@ -581,9 +579,6 @@ func (g *Game) setPlayer(p *entities.Player) {
 	if p == nil {
 		return
 	}
-	if g.HeroPanel != nil {
-		g.HeroPanel.SetPlayer(p)
-	}
 	if g.DevMenu != nil {
 		g.DevMenu.SetPlayer(p)
 	}
@@ -594,12 +589,15 @@ func (g *Game) setPlayer(p *entities.Player) {
 	}
 }
 
+// hintCentred as a hint's X means "centre it above the skill belt".
+const hintCentred = -1 << 30
+
 // ShowHint displays a temporary on-screen message.
 func (g *Game) ShowHint(msg string) {
 	g.hint = msg
 	g.hintTimer = 60
-	g.hintX = g.w/2 - 50
-	g.hintY = g.h - 20
+	g.hintX = hintCentred // centred above the skill belt, placed at draw time
+	g.hintY = 0
 }
 
 func (g *Game) interactionCenterForTile(tx, ty int) (float64, float64) {
@@ -935,6 +933,9 @@ func (g *Game) stairPlaced(x, y int, spriteID string) {
 //This function might be useful for those who want to modify this example.
 
 func (g *Game) Update() error {
+	if g.Shots != nil {
+		g.Shots.step(g)
+	}
 	if g.Auto != nil {
 		g.Auto.step(g)
 		start := time.Now()
@@ -1254,6 +1255,8 @@ func (g *Game) updatePlaying() error {
 			g.HUD.HealthPercent = float64(g.player.HP) / float64(g.player.MaxHP)
 			g.HUD.ManaPercent = float64(g.player.Mana) / float64(g.player.MaxMana)
 			g.HUD.PlayerMana = g.player.Mana
+			g.HUD.Health, g.HUD.HealthMax = g.player.HP, g.player.MaxHP
+			g.HUD.ManaMax = g.player.MaxMana
 			g.HUD.DashCharges = g.player.DashCharges
 			g.HUD.DashEnabled = g.player.HasAbility("dash")
 			g.HUD.GrappleEnabled = g.player.HasAbility("grapple")
@@ -1268,9 +1271,6 @@ func (g *Game) updatePlaying() error {
 			g.HUD.ExpNeeded = progression.EXPToLevel(g.player.Level)
 			g.HUD.Gold = g.player.Gold
 			g.syncHUDSpellSlots()
-		}
-		if g.HeroPanel != nil {
-			g.HeroPanel.Update()
 		}
 		if !g.IsInHub {
 			g.updateStairs()
@@ -1455,7 +1455,7 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	fov.ResizeShadowBuffer(g.w, g.h) // Ensures buffer is always the correct size
 
 	// Compact fixed rect for pause/settings menus
-	pauseW, pauseH := 300, 400
+	pauseW, pauseH := 320, 420
 	pauseX := (g.w - pauseW) / 2
 	pauseY := (g.h - pauseH) / 2
 	pauseRect := image.Rect(pauseX, pauseY, pauseX+pauseW, pauseY+pauseH)
@@ -1494,10 +1494,6 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 		g.ProcGenMenu.SetRect(newRect)
 	}
 
-	if g.HeroPanel != nil {
-		panel := image.Rect(g.w/2-150, g.h/2-185, g.w/2+150, g.h/2+185)
-		g.HeroPanel.SetRect(panel)
-	}
 
 	// Keep both ControlsMenu instances sized to the actual screen
 	if g.ControlsMenu != nil {

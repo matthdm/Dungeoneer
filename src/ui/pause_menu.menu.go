@@ -45,7 +45,7 @@ func NewPauseMenu(w, h int, ctrl *controls.Controls, cb PauseMenuCallbacks) *Pau
 
 	menuStyle := DefaultMenuStyles()
 	menuWidth := 300
-	menuHeight := 400
+	menuHeight := 420
 	menuX := (w - menuWidth) / 2
 	menuY := (h - menuHeight) / 2
 	menuRect := image.Rect(menuX, menuY, menuX+menuWidth, menuY+menuHeight)
@@ -160,6 +160,21 @@ func (pm *PauseMenu) SwitchToControls() {
 	pm.ControlsMenu.Show()
 	pm.MainMenu.Hide()
 	pm.SettingsMenu.Hide()
+}
+
+// Back handles Escape inside the pause menu. It reports whether the press was
+// used: from Settings it steps back to the main list, and in Controls the
+// controls menu reads the key itself (Escape may be cancelling a rebind). On
+// the main list it reports false and the caller closes the menu.
+func (pm *PauseMenu) Back() bool {
+	switch pm.currentState {
+	case PauseStateSettings:
+		pm.SwitchToMain()
+		return true
+	case PauseStateControls:
+		return true
+	}
+	return false
 }
 
 func (pm *PauseMenu) Hide() {

@@ -126,6 +126,7 @@ func TestMeleeSkillRequiresTargetInRange(t *testing.T) {
 
 	state := baseState()
 	state.TargetInRange = false
+	state.TargetDist = 5 // beyond the slam's own reach
 	state.EquippedArtifacts[0] = "ironbreaker_gauntlets"
 	state, events := eng.Tick(state, activate())
 	for _, ev := range events {
@@ -167,8 +168,8 @@ func TestPassiveArtifactBurnFromEquipment(t *testing.T) {
 	if !state.BurnActive {
 		t.Fatal("ember_mantle in PassiveArtifacts did not apply burn on auto-attack")
 	}
-	if state.BurnDPS != 5 {
-		t.Fatalf("expected burn DPS 5, got %d", state.BurnDPS)
+	if want := ArtifactEffects["ember_mantle"].BurnDPS; state.BurnDPS != want {
+		t.Fatalf("expected burn DPS %d, got %d", want, state.BurnDPS)
 	}
 }
 
@@ -186,9 +187,9 @@ func TestPassiveArtifactHealOnKill(t *testing.T) {
 	if !state.TargetIsDead {
 		t.Fatal("target should have died")
 	}
-	// soul_harvest: heal 20% of 100 max HP = 20.
-	if state.PlayerHP != 70 {
-		t.Fatalf("expected 70 HP after soul_harvest heal (50+20), got %d", state.PlayerHP)
+	// soul_harvest heals a share of max HP (100 here).
+	if want := 50 + ArtifactEffects["soul_harvest"].HealOnKillPct; state.PlayerHP != want {
+		t.Fatalf("expected %d HP after the soul_harvest heal, got %d", want, state.PlayerHP)
 	}
 }
 

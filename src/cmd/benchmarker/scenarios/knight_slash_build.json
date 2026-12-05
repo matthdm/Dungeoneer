@@ -1,12 +1,13 @@
 {
-  "name": "Knight Slash Build — Floor 5",
+  "name": "Knight Slash Build",
   "class": "knight",
-  "artifacts": ["shroud_cloak", "ironbreaker_gauntlets", "ember_mantle"],
+  "artifacts": ["shroud_cloak", "ironbreaker_gauntlets", "ember_mantle", "iron_will_band"],
   "stats": { "Strength": 16, "Dexterity": 8, "Vitality": 14, "Intelligence": 4, "Luck": 6 },
-  "floor": 5,
+  "floor": 6,
   "biome": "crypt",
   "enemy_pool": ["melee", "ranged", "elite"],
-  "iterations": 1000,
+  "iterations": 500,
   "skill_rotation": ["slot_1", "auto", "auto", "slot_2", "auto", "auto", "auto", "auto"],
-  "stat_priority": ["str", "str", "vit"]
+  "stat_priority": ["str", "str", "vit"],
+  "mode": "run"
 }

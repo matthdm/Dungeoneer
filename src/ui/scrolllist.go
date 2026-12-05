@@ -3,10 +3,10 @@ package ui
 import (
 	"image"
 
+	"dungeoneer/ui/skin"
+
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // ScrollList displays a vertical list of menu options with scrolling support.
@@ -141,26 +141,13 @@ func (sl *ScrollList) Draw(screen *ebiten.Image) {
 	optionsStartY := menuY + sl.style.titleHeight
 	for i := 0; i < sl.visibleRows && sl.offset+i < len(sl.options); i++ {
 		idx := sl.offset + i
-		option := sl.options[idx]
-		textPosY := optionsStartY + float32(i)*sl.style.optionTextHeight
-		textPosX := menuX + sl.style.optionPaddingX + sl.style.optionTextOffsetX
-		textToShow := "  " + option.Text
-		if idx == sl.selected {
-			textToShow = "> " + option.Text
-			bgX := menuX + sl.style.optionPaddingX/2
-			bgY := textPosY - sl.style.optionInternalPaddingY
-			bgW := menuW - sl.style.optionPaddingX
-			bgH := sl.style.optionTextHeight
-			vector.DrawFilledRect(screen, bgX, bgY, bgW, bgH, sl.style.selectionBGColor, false)
-		}
-		ebitenutil.DebugPrintAt(screen, textToShow, int(textPosX), int(textPosY))
+		drawMenuRow(screen, &sl.style, sl.options[idx].Text, idx == sl.selected, menuX, menuW, optionsStartY+float32(i)*sl.style.optionTextHeight)
 	}
-
-	if len(sl.instructions) > 0 {
-		instructionPosY := menuY + menuH - sl.style.instructionTextHeight
-		instructionPosX := menuX + sl.style.optionPaddingX
-		for i, line := range sl.instructions {
-			ebitenutil.DebugPrintAt(screen, line, int(instructionPosX), int(instructionPosY+float32(i*15)))
-		}
+	if len(sl.options) > sl.visibleRows {
+		track := image.Rect(sl.rect.Max.X-14, int(optionsStartY)-4, sl.rect.Max.X-9, int(menuY+menuH-sl.style.instructionTextHeight)-8)
+		skin.Scrollbar(screen, track,
+			float64(sl.offset)/float64(len(sl.options)-sl.visibleRows),
+			float64(sl.visibleRows)/float64(len(sl.options)))
 	}
+	drawMenuInstructions(screen, &sl.style, sl.instructions, menuX, menuY, menuW, menuH)
 }

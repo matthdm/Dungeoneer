@@ -18,6 +18,14 @@ type SimResult struct {
 	Seed         uint64  `json:"seed"`
 	DurationSec  float64 `json:"duration_sec"`
 
+	// Run mode only. Mode is "run"; Floor is then the floor the build had to
+	// clear and SurvivalRate the share of runs that cleared it.
+	Mode             string    `json:"mode,omitempty"`
+	FloorClearRate   []float64 `json:"floor_clear_rate,omitempty"` // [i] = share of runs that cleared floor i+1
+	AvgFloorsCleared float64   `json:"avg_floors_cleared,omitempty"`
+	EndHPPctAvg      float64   `json:"end_hp_pct_avg,omitempty"` // HP left, as a fraction of max, in runs that made it
+	StalledRate      float64   `json:"stalled_rate,omitempty"`   // share of runs that ended in a room the build could not finish
+
 	SurvivalRate    float64 `json:"survival_rate"`      // 0.0–1.0 fraction of iterations the player survived
 	AvgTimeAliveSec float64 `json:"avg_time_alive_sec"` // equals DurationSec when nobody died
 	MedianDeathSec  float64 `json:"median_death_sec"`   // median time of death among iterations that died; 0 if none
@@ -148,7 +156,12 @@ func aggregate(s Scenario, seed uint64, duration float64, runs []iterStats, tota
 	// that appears k times in a rotation of length L is pressed every L/k
 	// ticks; that converts blocked presses into blocked seconds.
 	pressesPerTick := [maxArtifactSlots]float64{}
-	if rotLen := len(s.SkillRotation); rotLen > 0 {
+	if s.Mode == ModeRun {
+		// Run mode counts blocked ticks directly, one per tick per slot.
+		for slot := range pressesPerTick {
+			pressesPerTick[slot] = 1
+		}
+	} else if rotLen := len(s.SkillRotation); rotLen > 0 {
 		for _, entry := range s.SkillRotation {
 			if slot := parseSlotIdx(entry); slot >= 0 && slot < maxArtifactSlots {
 				pressesPerTick[slot] += 1 / float64(rotLen)
@@ -186,6 +199,12 @@ func aggregate(s Scenario, seed uint64, duration float64, runs []iterStats, tota
 		res.Skills[id] = st
 	}
 	res.Skills[AutoAttack] = SkillStats{DamageShare: share(AutoAttack)}
+	// Damage dealt outside the engine's slots: thorns and the left-click attack.
+	for _, tag := range []string{"thorns", "arcane_bolt", "slash_combo"} {
+		if _, slotted := res.Skills[tag]; !slotted && totals.dmgByTag[tag] > 0 {
+			res.Skills[tag] = SkillStats{DamageShare: share(tag)}
+		}
+	}
 
 	return res
 }

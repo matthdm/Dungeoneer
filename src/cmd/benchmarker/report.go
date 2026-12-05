@@ -21,6 +21,23 @@ func enemyLabel(id string) string {
 
 // printSummary prints one row per result.
 func printSummary(w io.Writer, results []combat.SimResult) {
+	var runs, streams []combat.SimResult
+	for _, r := range results {
+		if r.Mode == combat.ModeRun {
+			runs = append(runs, r)
+		} else {
+			streams = append(streams, r)
+		}
+	}
+	if len(runs) > 0 {
+		printRunSummary(w, runs)
+		if len(streams) == 0 {
+			return
+		}
+		fmt.Fprintln(w)
+		fmt.Fprintln(w, "Stream scenarios (endless enemies; a stress test, not a run):")
+	}
+	results = streams
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "BUILD\tFLOOR\tENEMY\tPACK\tSURVIVAL\tALIVE\tDPS\tP10-P90\tKILLS/MIN\tDMG IN/S\tHEAL/S\tLOW HP\tOVERKILL")
 	ramped := false
@@ -44,6 +61,40 @@ func printSummary(w io.Writer, results []combat.SimResult) {
 	if ramped {
 		fmt.Fprintln(w, "FLOOR n+ = enemies start at floor n and gain a floor at the scenario's ramp interval.")
 	}
+}
+
+// printRunSummary prints one row per run-mode result: how often the build
+// clears its floor and how far it gets on the way.
+func printRunSummary(w io.Writer, results []combat.SimResult) {
+	deepest := 0
+	for _, r := range results {
+		deepest = max(deepest, len(r.FloorClearRate))
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprint(tw, "BUILD	GOAL	CLEARS	")
+	for f := 1; f <= deepest; f++ {
+		fmt.Fprintf(tw, "F%d	", f)
+	}
+	fmt.Fprintln(tw, "HP LEFT	LOW HP	LEVEL	TIME	DPS	DMG IN/S	HEAL/S	STALLED")
+	for _, r := range results {
+		fmt.Fprintf(tw, "%s	%d	%.1f%%	", r.ScenarioName, r.Floor, r.SurvivalRate*100)
+		for f := range deepest {
+			if f < len(r.FloorClearRate) {
+				fmt.Fprintf(tw, "%.0f	", r.FloorClearRate[f]*100)
+			} else {
+				fmt.Fprint(tw, "	")
+			}
+		}
+		fmt.Fprintf(tw, "%.0f%%	%.0f%%	%.1f	%.0fs	%.1f	%.1f	%.1f	%.0f%%\n",
+			r.EndHPPctAvg*100, r.MinHPPctAvg*100, r.AvgFinalLevel, r.AvgTimeAliveSec,
+			r.DPS, r.DamageTakenPerSec, r.HealingPerSec, r.StalledRate*100)
+	}
+	tw.Flush()
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Run mode: each run starts on floor 1 at level 1 and plays the game's own encounters.")
+	fmt.Fprintln(w, "CLEARS = share of runs that cleared the GOAL floor. F1..Fn = share that cleared each floor (%).")
+	fmt.Fprintln(w, "HP LEFT = HP at the end of runs that made it. LOW HP = average lowest HP. TIME, DPS and the")
+	fmt.Fprintln(w, "per-second figures include the walks between rooms. STALLED = runs stuck in a room they could not finish.")
 }
 
 // printDetail prints every metric for each result, including per-skill figures.

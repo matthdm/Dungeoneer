@@ -1,14 +1,12 @@
 package ui
 
 import (
+	"dungeoneer/ui/skin"
 	"fmt"
 	"image"
-	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // OptionsScreen renders fullscreen toggle and volume slider.
@@ -25,7 +23,7 @@ type OptionsScreen struct {
 }
 
 func NewOptionsScreen(w, h int, fullscreen *bool, volume *float64, onSave, onControls, onBack func()) *OptionsScreen {
-	sw, sh := 500, 300
+	sw, sh := 520, 290
 	return &OptionsScreen{
 		Fullscreen:  fullscreen,
 		Volume:      volume,
@@ -39,7 +37,7 @@ func NewOptionsScreen(w, h int, fullscreen *bool, volume *float64, onSave, onCon
 }
 
 func (os *OptionsScreen) Resize(w, h int) {
-	sw, sh := 500, 300
+	sw, sh := 520, 290
 	os.rect = image.Rect((w-sw)/2, (h-sh)/2, (w+sw)/2, (h+sh)/2)
 }
 
@@ -108,69 +106,50 @@ func (os *OptionsScreen) activateRow(row int) {
 }
 
 func (os *OptionsScreen) Draw(screen *ebiten.Image) {
-	DrawMenuOverlay(screen, color.NRGBA{0, 0, 0, 180})
-	DrawMenuWindow(screen, &os.style,
-		float32(os.rect.Min.X), float32(os.rect.Min.Y),
-		float32(os.rect.Dx()), float32(os.rect.Dy()))
+	skin.Veil(screen, 0.65)
+	body := skin.PanelTitled(screen, os.rect, "Options")
 
-	x := os.rect.Min.X + 30
-	y := os.rect.Min.Y + 20
-
-	ebitenutil.DebugPrintAt(screen, "OPTIONS", x, y)
-	y += 30
-	ebitenutil.DebugPrintAt(screen, "──────────────────────────────", x, y)
-	y += 20
-
-	// Static row labels
-	rowLabels := [4]string{"Fullscreen", "Volume    ", "Controls  ", "Back      "}
-
-	// Dynamic row values
-	fullscreenVal := "[OFF]"
-	if *os.Fullscreen {
-		fullscreenVal = "[ON] "
-	}
-	rowValues := [4]string{
-		fullscreenVal,
-		volumeBar(*os.Volume),
-		">",
-		"ESC",
-	}
+	rowLabels := [4]string{"Fullscreen", "Volume", "Controls", "Back"}
+	const rowH = 40
+	y := body.Min.Y + 10
+	valX := body.Min.X + body.Dx()/2
 
 	for i := 0; i < 4; i++ {
-		prefix := "  "
+		row := image.Rect(body.Min.X, y, body.Max.X, y+rowH-6)
+		clr := skin.Parchment
 		if i == os.selectedRow {
-			prefix = "> "
-			vector.DrawFilledRect(screen,
-				float32(x-5), float32(y-2),
-				float32(os.rect.Dx()-50), 18,
-				color.RGBA{100, 100, 150, 80}, false)
+			skin.SelectRow(screen, row)
+			clr = skin.GoldBright
 		}
-		ebitenutil.DebugPrintAt(screen, fmt.Sprintf("%s%-12s %s", prefix, rowLabels[i], rowValues[i]), x, y)
-		y += 22
+		ty := y + (rowH-6-skin.LineHeight(skin.Body))/2
+		skin.Text(screen, rowLabels[i], skin.Body, row.Min.X+14, ty, clr)
+
+		switch i {
+		case 0: // a two-state switch
+			sw := image.Rect(valX, y+8, valX+52, y+26)
+			skin.Inset(screen, sw)
+			knob := image.Rect(sw.Min.X+2, sw.Min.Y+2, sw.Min.X+26, sw.Max.Y-2)
+			state, stateClr := "Off", skin.Dim
+			if *os.Fullscreen {
+				knob = knob.Add(image.Pt(24, 0))
+				state, stateClr = "On", skin.Good
+				skin.Fill(screen, sw.Inset(2), skin.Alpha(skin.Good, 0.25))
+			}
+			skin.GradientV(screen, knob, skin.Gold, skin.BronzeDark)
+			skin.Text(screen, state, skin.Body, sw.Max.X+12, ty, stateClr)
+		case 1: // a slider
+			bar := image.Rect(valX, y+12, body.Max.X-70, y+22)
+			skin.Bar(screen, bar, *os.Volume, skin.Gold)
+			kx := bar.Min.X + int(float64(bar.Dx())**os.Volume)
+			skin.Diamond(screen, float32(kx), float32(y+17), 8, skin.GoldBright)
+			skin.TextRight(screen, fmt.Sprintf("%d%%", int(*os.Volume*100+0.5)), skin.Body, body.Max.X-14, ty, skin.Parchment)
+		case 2:
+			skin.TextRight(screen, "Rebind keys  ›", skin.Body, body.Max.X-14, ty, skin.Dim)
+		}
+		y += rowH
 	}
 
-	y += 10
-	ebitenutil.DebugPrintAt(screen, "W/S Navigate | Enter Select | F Toggle Fullscreen | +/- Volume", x, y)
-}
-
-func volumeBar(v float64) string {
-	const total = 10
-	filled := int(v * total)
-	if filled > total {
-		filled = total
-	}
-	if filled < 0 {
-		filled = 0
-	}
-	var buf [total + 2]byte
-	buf[0] = '['
-	for i := 0; i < total; i++ {
-		if i < filled {
-			buf[i+1] = '='
-		} else {
-			buf[i+1] = ' '
-		}
-	}
-	buf[total+1] = ']'
-	return string(buf[:])
+	skin.RulePlain(screen, os.rect.Min.X+18, os.rect.Max.Y-40, os.rect.Dx()-36)
+	skin.HintsCentered(screen, (os.rect.Min.X+os.rect.Max.X)/2, os.rect.Max.Y-30,
+		"W/S", "Select", "Enter", "Change", "+/-", "Volume", "Esc", "Back")
 }

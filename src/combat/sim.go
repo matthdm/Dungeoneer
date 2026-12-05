@@ -33,7 +33,7 @@ func applyStatPoint(stat string, state *CombatState) {
 	switch stat {
 	case "str":
 		state.PlayerStrength++
-		state.PlayerDamage++
+		state.PlayerDamage += 2 // entities.Player: Damage = 5 + 2*Strength
 	case "vit":
 		state.PlayerMaxHP += 5
 		state.PlayerHP += 5
@@ -109,10 +109,10 @@ const enemyAttackInterval = 2.0 // seconds between enemy attacks
 // buildState constructs an initial CombatState from a scenario.
 func buildState(s Scenario, rng *rand.Rand) CombatState {
 	state := CombatState{
-		PlayerHP:    100 + s.Stats.Vitality*5,
-		PlayerMaxHP: 100 + s.Stats.Vitality*5,
+		PlayerHP:    PlayerMaxHP(s.Stats.Vitality),
+		PlayerMaxHP: PlayerMaxHP(s.Stats.Vitality),
 		// Base damage includes Strength modifier (game-layer concern simulated here).
-		PlayerDamage:       10 + s.Stats.Strength,
+		PlayerDamage:       PlayerBaseDamage(s.Stats.Strength),
 		PlayerLevel:        1,
 		PlayerEXP:          0,
 		PlayerEXPToNext:    expToLevelSim(1),
@@ -123,12 +123,12 @@ func buildState(s Scenario, rng *rand.Rand) CombatState {
 
 	switch s.Class {
 	case "mage":
-		state.PlayerAttackInterval = 1.0
-		state.PlayerAttackRange = 6.0
+		state.PlayerAttackInterval = MageAttackInterval
+		state.PlayerAttackRange = MageAttackRange
 		state.PlayerClass = "mage"
 	default: // knight
-		state.PlayerAttackInterval = 0.8
-		state.PlayerAttackRange = 1.5
+		state.PlayerAttackInterval = KnightAttackInterval
+		state.PlayerAttackRange = KnightAttackRange
 		state.PlayerClass = "knight"
 	}
 

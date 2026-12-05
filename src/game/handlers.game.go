@@ -10,6 +10,7 @@ import (
 	"dungeoneer/spells"
 	"dungeoneer/tiles"
 	"dungeoneer/ui"
+	"image"
 	"math"
 	"os"
 	"strings"
@@ -92,18 +93,80 @@ func (g *Game) handleMainMenuInput() {
 
 func (g *Game) handlePause() {
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		// Close editor palettes first
-		if g.editor.PaletteOpen {
-			g.editor.TogglePalette()
-			return
-		}
-		if g.editor.EntityPaletteOpen {
-			g.editor.ToggleEntityPalette()
-			return
-		}
-		menumanager.Manager().HandleEscapePress()
+		g.handleEscape()
 	}
 	g.isPaused = g.State == StatePlaying && menumanager.Manager().IsMenuOpen()
+}
+
+// handleEscape gives one press of Escape to exactly one thing: the innermost
+// thing that is open. Only when nothing is open does it open the pause menu.
+// It used to open the pause menu over whatever was open, which then stayed
+// open underneath.
+func (g *Game) handleEscape() {
+	mm := menumanager.Manager()
+	switch {
+	case mm.IsMenuOpen():
+		// Inside the pause menu, Escape first steps back out of a submenu.
+		if g.PauseMenu != nil && mm.Active() == menumanager.Menu(g.PauseMenu) && g.PauseMenu.Back() {
+			return
+		}
+		mm.HandleEscapePress()
+	case g.editor != nil && g.editor.PaletteOpen:
+		g.editor.TogglePalette()
+	case g.editor != nil && g.editor.EntityPaletteOpen:
+		g.editor.ToggleEntityPalette()
+	case g.modalOpen():
+		// The modal reads the key in its own Update, because closing it can
+		// mean stepping back first (a context menu, a picker, a dragged item).
+	case g.DevMenu != nil && g.DevMenu.IsVisible():
+		g.DevMenu.TogglePalette()
+	case g.ControlsMenu != nil && g.ControlsMenu.IsVisible():
+		// Reads the key itself: Escape may be cancelling a rebind.
+	case g.DevTools != nil && g.DevTools.IsVisible():
+		g.DevTools.Hide()
+	default:
+		mm.HandleEscapePress() // nothing open: pause
+	}
+}
+
+// modalOpen reports whether a screen that takes all input is open. Each of
+// them closes itself on Escape.
+func (g *Game) modalOpen() bool {
+	switch {
+	case g.LoreReader != nil && g.LoreReader.Active,
+		g.LoreLibrary != nil && g.LoreLibrary.Active,
+		g.ArtifactLibrary != nil && g.ArtifactLibrary.Visible,
+		g.ArtifactLoadout != nil && g.ArtifactLoadout.Visible,
+		g.Shop != nil && g.Shop.Active,
+		g.UpgradeStation != nil && g.UpgradeStation.Active,
+		g.EchoShrine != nil && g.EchoShrine.Active,
+		g.LinkPrompt != nil && g.LinkPrompt.IsVisible(),
+		g.DialoguePanel != nil && g.DialoguePanel.Active,
+		eventPanelOpen && g.ActiveEvent != nil,
+		g.InventoryScreen != nil && g.InventoryScreen.Active:
+		return true
+	}
+	return false
+}
+
+// uiHasPointer reports whether the cursor is over a panel that floats above
+// the game, so a click or a turn of the wheel belongs to the panel and must
+// not also attack, walk or zoom the camera.
+func (g *Game) uiHasPointer() bool {
+	if g.DevMenu != nil && g.DevMenu.IsVisible() {
+		return true // dims the whole screen
+	}
+	if g.ControlsMenu != nil && g.ControlsMenu.IsVisible() {
+		return true
+	}
+	if g.editor != nil && g.editor.Active && (g.editor.PaletteOpen || g.editor.EntityPaletteOpen) {
+		return true
+	}
+	mx, my := ebiten.CursorPosition()
+	if g.DevTools != nil && g.DevTools.IsVisible() && image.Pt(mx, my).In(g.DevTools.Bounds()) {
+		return true
+	}
+	return false
 }
 
 func (g *Game) resumeGame() {
@@ -117,7 +180,7 @@ func (g *Game) handleZoom() {
 		scrollY = -0.25
 	} else if ebiten.IsKeyPressed(ebiten.KeyPageUp) {
 		scrollY = 0.25
-	} else {
+	} else if !g.uiHasPointer() {
 		_, scrollY = ebiten.Wheel()
 		scrollY = math.Max(-1, math.Min(1, scrollY))
 	}
@@ -169,6 +232,9 @@ func (g *Game) handlePan() {
 }
 
 func (g *Game) handleClicks() {
+	if g.uiHasPointer() {
+		return
+	}
 	// Handle player movement (right-click)
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight) {
 		tx, ty := g.hoverTileX, g.hoverTileY
@@ -275,11 +341,6 @@ func (g *Game) handleLevelHotkeys() {
 			g.DevTools.Toggle()
 		}
 	}
-	if g.isActionJustPressed(controls.ActionHeroPanel) {
-		if g.HeroPanel != nil {
-			g.HeroPanel.Toggle()
-		}
-	}
 	// Skill activation: route through the active combat adapter.
 	// LegacyCombatAdapter.HandleSkillActivation delegates to castSpellSlot;
 	// NewCombatAdapter queues the action for the new engine.
@@ -313,10 +374,9 @@ func (g *Game) handleInput() {
 }
 
 func (g *Game) handleInputPlaying() {
-	g.handlePause()
+	// updatePlaying has already handled Escape and the pause menu this tick.
+	// Reading Escape a second time here reopened the menu it had just closed.
 	if g.isPaused {
-		// Pause menu navigation handled separately
-		g.PauseMenu.Update()
 		return
 	}
 	// Dialogue panel blocks all other input when active
@@ -335,6 +395,11 @@ func (g *Game) handleInputPlaying() {
 	}
 
 	if g.InventoryScreen != nil && g.InventoryScreen.Active {
+		// The keys that open the character screen also close it.
+		if (g.isActionJustPressed(controls.ActionInventory) || g.isActionJustPressed(controls.ActionHeroPanel)) && g.InventoryScreen.CanClose() {
+			g.InventoryScreen.Close()
+			return
+		}
 		g.InventoryScreen.Update(g.player, g.ShowHint, func(it *items.Item) {
 			g.spawnItemDrop(it, g.player.TileX, g.player.TileY)
 			if n := len(g.ItemDrops); n > 0 {
@@ -343,7 +408,7 @@ func (g *Game) handleInputPlaying() {
 		})
 		return
 	}
-	if g.isActionJustPressed(controls.ActionInventory) {
+	if g.isActionJustPressed(controls.ActionInventory) || g.isActionJustPressed(controls.ActionHeroPanel) {
 		g.InventoryScreen.Open()
 		return
 	}

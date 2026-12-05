@@ -1,12 +1,12 @@
 package ui
 
 import (
+	"dungeoneer/ui/skin"
 	"fmt"
 	"image"
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -59,7 +59,7 @@ const (
 	devSliderH = 34
 	devPanelW  = 316
 	devBadgeW  = 36
-	devBadgeH  = 13
+	devBadgeH  = 15
 )
 
 // NewDevOverlay creates a DevOverlay anchored to the top-right of the screen.
@@ -107,6 +107,9 @@ func (d *DevOverlay) computeRect(w, h int) {
 
 func (d *DevOverlay) Resize(w, h int) { d.computeRect(w, h) }
 func (d *DevOverlay) IsVisible() bool { return d.visible }
+
+// Bounds is the panel's rectangle on screen.
+func (d *DevOverlay) Bounds() image.Rectangle { return d.rect }
 func (d *DevOverlay) Show()           { d.visible = true }
 func (d *DevOverlay) Hide()           { d.visible = false }
 func (d *DevOverlay) Toggle()         { d.visible = !d.visible }
@@ -129,10 +132,7 @@ func (d *DevOverlay) Update() {
 	if !d.visible {
 		return
 	}
-	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
-		d.Hide()
-		return
-	}
+	// Escape is handled by the game, which closes one open thing per press.
 	if inpututil.IsKeyJustPressed(ebiten.KeyArrowDown) {
 		d.selectedIdx = d.advance(d.selectedIdx, 1)
 	}
@@ -250,8 +250,8 @@ var (
 	devOnColor     = color.RGBA{40, 170, 70, 230}
 	devOffColor    = color.RGBA{65, 65, 65, 210}
 	devActionColor = color.RGBA{55, 85, 130, 220}
-	devSelColor    = color.RGBA{75, 75, 115, 160}
-	devDivColor    = color.RGBA{90, 90, 110, 160}
+	devSelColor    = color.RGBA{150, 24, 18, 150}
+	devDivColor    = color.RGBA{128, 100, 58, 150}
 )
 
 func (d *DevOverlay) Draw(screen *ebiten.Image) {
@@ -266,7 +266,8 @@ func (d *DevOverlay) Draw(screen *ebiten.Image) {
 	lx := d.rect.Min.X + 10
 	y := d.rect.Min.Y + 8
 
-	ebitenutil.DebugPrintAt(screen, "DEV TOOLS              [F12]", lx, y)
+	skin.Text(screen, "Dev Tools", skin.Label, lx, y-1, skin.Gold)
+	skin.TextRight(screen, "F12", skin.Small, d.rect.Max.X-12, y+2, skin.Dim)
 	y += devTitleH
 
 	// Content area starts below the title; scroll offset applied here.
@@ -302,14 +303,14 @@ func (d *DevOverlay) Draw(screen *ebiten.Image) {
 				float32(d.rect.Min.X+6), ry,
 				float32(d.rect.Max.X-6), ry,
 				1, devDivColor, false)
-			ebitenutil.DebugPrintAt(screen, e.Label, lx, y+3)
+			skin.Text(screen, e.Label, skin.Small, lx, y+4, skin.Gold)
 			y += devHeaderH
 			continue
 		}
 
 		if e.IsSlider() {
 			val := e.SliderGet()
-			ebitenutil.DebugPrintAt(screen, fmt.Sprintf("%s: %.2f", e.Label, val), lx+4, y+3)
+			skin.Text(screen, fmt.Sprintf("%s: %.2f", e.Label, val), skin.Small, lx+4, y+2, skin.Parchment)
 
 			trackX0 := float32(d.rect.Min.X + 10)
 			trackX1 := float32(d.rect.Max.X - 14)
@@ -348,7 +349,7 @@ func (d *DevOverlay) Draw(screen *ebiten.Image) {
 		if e.Key != "" {
 			label = "[" + e.Key + "] " + label
 		}
-		ebitenutil.DebugPrintAt(screen, label, lx+4, y+3)
+		skin.Text(screen, skin.Fit(label, skin.Small, d.rect.Dx()-devBadgeW-30), skin.Small, lx+4, y+2, skin.Parchment)
 
 		// State badge on the right edge
 		bx := float32(d.rect.Max.X - devBadgeW - 6)
@@ -356,14 +357,14 @@ func (d *DevOverlay) Draw(screen *ebiten.Image) {
 		if e.IsActive != nil {
 			if e.IsActive() {
 				vector.DrawFilledRect(screen, bx, by, devBadgeW, devBadgeH, devOnColor, false)
-				ebitenutil.DebugPrintAt(screen, " ON", int(bx)+3, int(by))
+				skin.TextCentered(screen, "On", skin.Small, int(bx)+devBadgeW/2, int(by)-1, skin.Parchment)
 			} else {
 				vector.DrawFilledRect(screen, bx, by, devBadgeW, devBadgeH, devOffColor, false)
-				ebitenutil.DebugPrintAt(screen, "OFF", int(bx)+3, int(by))
+				skin.TextCentered(screen, "Off", skin.Small, int(bx)+devBadgeW/2, int(by)-1, skin.Dim)
 			}
 		} else if e.Toggle != nil {
 			vector.DrawFilledRect(screen, bx, by, devBadgeW, devBadgeH, devActionColor, false)
-			ebitenutil.DebugPrintAt(screen, "RUN", int(bx)+3, int(by))
+			skin.TextCentered(screen, "Run", skin.Small, int(bx)+devBadgeW/2, int(by)-1, skin.Parchment)
 		}
 
 		y += devItemH

@@ -1,14 +1,17 @@
 package ui
 
 import (
+	"image"
 	"image/color"
+	"strings"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
-// Default colors and constants for styling
+// Default colors and constants for styling. The colours are kept for callers
+// that still read them; drawing goes through the skin package.
 var (
 	DefaultOverlayColor     = color.RGBA{0, 0, 0, 128}
 	DefaultBackgroundColor  = color.RGBA{10, 10, 10, 255}
@@ -19,12 +22,12 @@ var (
 
 const (
 	DefaultBorderThickness       float32 = 3
-	DefaultTitleHeight           float32 = 40 // Space reserved for title from top of menu
-	DefaultOptionTextHeight      float32 = 35 // Height of each option line
-	DefaultOptionPaddingX        float32 = 20 // Horizontal padding for option text from menu edge
-	DefaultOptionTextOffsetX     float32 = 5  // Small offset for text like "> " or "  "
-	DefaultOptionInternalPadY    float32 = 5  // Vertical padding for selection background around text
-	DefaultInstructionTextHeight float32 = 60 // Space at the bottom for instructions
+	DefaultTitleHeight           float32 = 56 // Space reserved for title from top of menu
+	DefaultOptionTextHeight      float32 = 32 // Height of each option line
+	DefaultOptionPaddingX        float32 = 28 // Horizontal padding for option text from menu edge
+	DefaultOptionTextOffsetX     float32 = 5  // Small offset for option text
+	DefaultOptionInternalPadY    float32 = 7  // Vertical padding for selection background around text
+	DefaultInstructionTextHeight float32 = 62 // Space at the bottom for instructions
 )
 
 func DefaultMenuStyles() MenuStyle {
@@ -46,52 +49,68 @@ func DefaultMenuStyles() MenuStyle {
 	}
 }
 
-// Draws a semi-transparent overlay over the entire screen
-func DrawMenuOverlay(screen *ebiten.Image, overlayColor color.Color) {
-	screenBounds := screen.Bounds()
-	vector.DrawFilledRect(screen, 0, 0, float32(screenBounds.Dx()), float32(screenBounds.Dy()), overlayColor, false)
+// DrawMenuOverlay dims the screen behind a menu.
+func DrawMenuOverlay(screen *ebiten.Image, _ color.Color) {
+	skin.Veil(screen, 0.55)
 }
 
-// Draws a basic window with a background and border
-func DrawMenuWindow(screen *ebiten.Image, style *MenuStyle, menuX, menuY, menuW, menuH float32) {
-	vector.DrawFilledRect(screen, menuX, menuY, menuW, menuH, style.backgroundColor, false)
-	vector.StrokeRect(screen, menuX, menuY, menuW, menuH, style.borderThickness, style.borderColor, false)
+// DrawMenuWindow draws the framed window every menu sits in.
+func DrawMenuWindow(screen *ebiten.Image, _ *MenuStyle, menuX, menuY, menuW, menuH float32) {
+	skin.Panel(screen, image.Rect(int(menuX), int(menuY), int(menuX+menuW), int(menuY+menuH)))
 }
 
-// Draws the vertically-centered, top-anchored title text
-func DrawMenuTitleText(screen *ebiten.Image, title string, menuX, menuY, menuW, menuH float32) {
-	if title != "" {
-		titleTextX := menuX + (menuW-float32(len(title)*8))/2 // Approx centering
-		titleTextY := menuY + 10
-		ebitenutil.DebugPrintAt(screen, title, int(titleTextX), int(titleTextY))
+// DrawMenuTitleText draws the centred title and the rule under it.
+func DrawMenuTitleText(screen *ebiten.Image, title string, menuX, menuY, menuW, _ float32) {
+	if title == "" {
+		return
+	}
+	cx := int(menuX + menuW/2)
+	skin.TextCentered(screen, title, skin.Heading, cx, int(menuY)+13, skin.Gold)
+	skin.Rule(screen, int(menuX)+18, int(menuY)+skin.TitleBarH-8, int(menuW)-36)
+}
+
+// drawMenuRow draws one option row. textY is the top of the row's text line;
+// the highlight band is the same band the mouse hit test uses.
+func drawMenuRow(screen *ebiten.Image, style *MenuStyle, label string, selected bool, menuX, menuW, textY float32) {
+	band := image.Rect(
+		int(menuX+style.optionPaddingX/2), int(textY-style.optionInternalPaddingY),
+		int(menuX+menuW-style.optionPaddingX/2), int(textY-style.optionInternalPaddingY+style.optionTextHeight)-2,
+	)
+	x := int(menuX + style.optionPaddingX + style.optionTextOffsetX)
+	y := band.Min.Y + (band.Dy()-skin.LineHeight(skin.Body))/2
+	label = skin.Fit(label, skin.Body, band.Dx()-int(style.optionPaddingX))
+	if selected {
+		skin.SelectRow(screen, band)
+		skin.Text(screen, label, skin.Bold, x, y, skin.GoldBright)
+		return
+	}
+	skin.Text(screen, label, skin.Body, x, y, skin.Parchment)
+}
+
+// drawMenuInstructions draws the footer lines under a thin rule.
+func drawMenuInstructions(screen *ebiten.Image, style *MenuStyle, lines []string, menuX, menuY, menuW, menuH float32) {
+	if len(lines) == 0 {
+		return
+	}
+	top := int(menuY + menuH - style.instructionTextHeight)
+	skin.RulePlain(screen, int(menuX)+18, top-4, int(menuW)-36)
+	cx := int(menuX + menuW/2)
+	// More lines than the footer holds: run them together on as few rows as fit.
+	if rows := int(style.instructionTextHeight-4) / 16; len(lines) > rows && rows >= 1 {
+		lines = skin.Wrap(strings.Join(lines, "   ·   "), skin.Small, int(menuW)-40)
+	}
+	for i, line := range lines {
+		skin.TextCentered(screen, line, skin.Small, cx, top+2+i*16, skin.Dim)
 	}
 }
 
 // Draws the list of selectable options
-func DrawMenuOptions(screen *ebiten.Image, m *Menu,
-	menuX, menuY, menuW float32) {
-
-	if len(m.options) > 0 && m.selectedOptionIndex != -1 {
-		optionsContentStartY := menuY + m.style.titleHeight
-		for i, option := range m.options {
-			// Y position for the start of the text line
-			textPosY := optionsContentStartY + float32(i)*m.style.optionTextHeight
-			// X position for the start of the text ("  " or "> ")
-			textPosX := menuX + m.style.optionPaddingX + m.style.optionTextOffsetX
-
-			textToShow := "  " + option.Text
-			if i == m.selectedOptionIndex {
-				textToShow = "> " + option.Text
-				bgX := menuX + m.style.optionPaddingX/2
-				bgY := textPosY - m.style.optionInternalPaddingY
-				bgW := menuW - m.style.optionPaddingX
-				bgH := m.style.optionTextHeight
-				vector.DrawFilledRect(screen, bgX, bgY, bgW, bgH, m.style.selectionBGColor, false)
-				ebitenutil.DebugPrintAt(screen, textToShow, int(textPosX), int(textPosY))
-			} else {
-				ebitenutil.DebugPrintAt(screen, textToShow, int(textPosX), int(textPosY))
-			}
-		}
+func DrawMenuOptions(screen *ebiten.Image, m *Menu, menuX, menuY, menuW float32) {
+	if len(m.options) == 0 || m.selectedOptionIndex == -1 {
+		return
 	}
-
+	start := menuY + m.style.titleHeight
+	for i, option := range m.options {
+		drawMenuRow(screen, &m.style, option.Text, i == m.selectedOptionIndex, menuX, menuW, start+float32(i)*m.style.optionTextHeight)
+	}
 }

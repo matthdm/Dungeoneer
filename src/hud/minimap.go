@@ -1,9 +1,11 @@
 package hud
 
 import (
+	"image"
 	"image/color"
 
 	"dungeoneer/levels"
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -87,19 +89,16 @@ func (m *Minimap) Draw(
 	renderH := (maxY - minY) * tilePixels
 
 	// Position: bottom-right corner.
-	originX := screenW - renderW - minimapPadding
-	originY := screenH - renderH - minimapPadding
+	// Top right, clear of the orbs and the skill bar.
+	originX := screenW - renderW - minimapPadding - 8
+	originY := minimapPadding + 30
+	_ = screenH
 
-	// Background.
-	bg := ebiten.NewImage(renderW+4, renderH+4)
-	bg.Fill(color.NRGBA{0, 0, 0, 160})
-	bgOp := &ebiten.DrawImageOptions{}
-	bgOp.GeoM.Translate(float64(originX-2), float64(originY-2))
-	screen.DrawImage(bg, bgOp)
+	frame := image.Rect(originX-6, originY-6, originX+renderW+6, originY+renderH+6)
+	skin.PanelLite(screen, frame, skin.Bronze)
 
-	// Draw explored rooms.
+	// Draw seen rooms.
 	for _, r := range rooms {
-		// Check if any tile in this room has been seen.
 		seen := false
 		for ty := r.Y; ty < r.Y+r.H && !seen; ty++ {
 			for tx := r.X; tx < r.X+r.W && !seen; tx++ {
@@ -113,38 +112,25 @@ func (m *Minimap) Draw(
 		}
 		rx := originX + (r.X-minX)*tilePixels
 		ry := originY + (r.Y-minY)*tilePixels
-		rw := r.W * tilePixels
-		rh := r.H * tilePixels
-		if rw < 1 {
-			rw = 1
+		rw := max(r.W*tilePixels, 1)
+		rh := max(r.H*tilePixels, 1)
+		room := image.Rect(rx, ry, rx+rw, ry+rh)
+		skin.Fill(screen, room, color.NRGBA{112, 98, 80, 235})
+		if rw > 2 && rh > 2 {
+			skin.Outline(screen, room, 1, color.NRGBA{58, 48, 38, 255})
 		}
-		if rh < 1 {
-			rh = 1
-		}
-		roomImg := ebiten.NewImage(rw, rh)
-		roomImg.Fill(color.NRGBA{120, 120, 140, 220})
-		rop := &ebiten.DrawImageOptions{}
-		rop.GeoM.Translate(float64(rx), float64(ry))
-		screen.DrawImage(roomImg, rop)
 	}
 
-	// Exit marker (yellow dot).
+	// Exit: a gold diamond.
 	if exitTX >= 0 && exitTY >= 0 {
-		ex := originX + (exitTX-minX)*tilePixels
-		ey := originY + (exitTY-minY)*tilePixels
-		dot := ebiten.NewImage(tilePixels+2, tilePixels+2)
-		dot.Fill(color.NRGBA{255, 220, 0, 255})
-		dop := &ebiten.DrawImageOptions{}
-		dop.GeoM.Translate(float64(ex-1), float64(ey-1))
-		screen.DrawImage(dot, dop)
+		ex := originX + (exitTX-minX)*tilePixels + tilePixels/2
+		ey := originY + (exitTY-minY)*tilePixels + tilePixels/2
+		skin.Diamond(screen, float32(ex), float32(ey), 4, skin.GoldBright)
 	}
 
-	// Player dot (white).
-	px := originX + (playerTX-minX)*tilePixels
-	py := originY + (playerTY-minY)*tilePixels
-	playerDot := ebiten.NewImage(tilePixels+2, tilePixels+2)
-	playerDot.Fill(color.NRGBA{255, 255, 255, 255})
-	pop := &ebiten.DrawImageOptions{}
-	pop.GeoM.Translate(float64(px-1), float64(py-1))
-	screen.DrawImage(playerDot, pop)
+	// Player: a white dot with a dark rim.
+	px := originX + (playerTX-minX)*tilePixels + tilePixels/2
+	py := originY + (playerTY-minY)*tilePixels + tilePixels/2
+	skin.Circle(screen, float32(px), float32(py), 3.5, color.NRGBA{0, 0, 0, 255})
+	skin.Circle(screen, float32(px), float32(py), 2.5, color.NRGBA{255, 255, 255, 255})
 }

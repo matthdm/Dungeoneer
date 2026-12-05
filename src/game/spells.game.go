@@ -1,6 +1,7 @@
 package game
 
 import (
+	"dungeoneer/combat"
 	"dungeoneer/coords"
 	"math"
 
@@ -269,10 +270,10 @@ func (g *Game) updateChanneledSpray() {
 		return
 	}
 
-	// Damage tick: apply every 0.25s.
+	// Damage tick.
 	spray.DmgTimer += g.DeltaTime
-	if spray.DmgTimer >= 0.25 {
-		spray.DmgTimer -= 0.25
+	if spray.DmgTimer >= sprayTickSec {
+		spray.DmgTimer -= sprayTickSec
 		for _, m := range g.Monsters {
 			if m.IsDead {
 				continue
@@ -378,25 +379,9 @@ func (g *Game) getSpellCooldown(baseCD float64) float64 {
 
 // spellManaCost returns the mana cost for a spell ability ID, scaling down with item effects.
 func (g *Game) spellManaCost(abilityID string) int {
-	var baseCost int
-	switch abilityID {
-	case "fireball":
-		baseCost = 8
-	case "chaos_ray":
-		baseCost = 12
-	case "lightning":
-		baseCost = 6
-	case "lightning_storm":
-		baseCost = 25
-	case "fractal_bloom":
-		baseCost = 20
-	case "fractal_canopy":
-		baseCost = 15
-	case "arcane_spray":
-		baseCost = 5
-	default:
-		baseCost = 0
-	}
+	// Costs live in the combat registry, the same table the engine charges
+	// from, so the HUD, the legacy spells and the benchmarker agree.
+	baseCost := combat.ArtifactEffects[abilityID].ManaCost
 	if g.player == nil {
 		return baseCost
 	}
@@ -510,7 +495,7 @@ func (g *Game) handleSlashCombo(tx, ty float64) {
 	info := spells.SpellInfo{
 		Name: "slash_combo", Level: 1,
 		Cooldown: spells.SlashComboHits[hit].SweepTime + spells.SlashComboHits[hit].FadeTime,
-		Damage:   g.player.Damage,
+		Damage:   int(float64(g.player.Damage) * g.passiveDamageMult()),
 	}
 	c := g.player.Caster
 	if !c.Ready(info) {
@@ -553,6 +538,8 @@ func (g *Game) applySlashDamage(slash *spells.SlashArc) (struck []*entities.Mons
 			if m.TakeDamage(dmg, &g.HitMarkers, &g.DamageNumbers) {
 				kills++
 				g.handleMonsterDeath(m)
+			} else if m == g.TargetedMonster {
+				g.notePrimaryHit()
 			}
 			if spells.OnSpellImpact != nil {
 				spells.OnSpellImpact(m.BodyX(), m.BodyY(), "iron")
@@ -568,7 +555,13 @@ func (g *Game) handleArcaneBolt(tx, ty float64) {
 	if cost < 0 {
 		cost = 0
 	}
-	info := spells.SpellInfo{Name: "arcane_bolt", Level: 1, Cooldown: g.getSpellCooldown(0.3), Damage: g.getSpellDamage(3), Cost: cost}
+	// The bolt's numbers live in the combat registry, where the benchmarker
+	// reads them too.
+	bolt := combat.ArtifactEffects["arcane_bolt"]
+	cost = int(float64(bolt.ManaCost) * (1.0 - reduction))
+	stats := g.player.EffectiveStats()
+	info := spells.SpellInfo{Name: "arcane_bolt", Level: 1, Cooldown: g.getSpellCooldown(bolt.Cooldown),
+		Damage: int(float64(combat.PrimaryDamage(bolt, g.player.Damage, stats.Strength, stats.Intelligence)) * g.passiveDamageMult()), Cost: cost}
 	c := g.player.Caster
 	if !c.Ready(info) {
 		return
@@ -582,8 +575,8 @@ func (g *Game) handleArcaneBolt(tx, ty float64) {
 	// Body to aim point, in world space.
 	bx := g.player.BodyX()
 	by := g.player.BodyY()
-	bolt := spells.NewArcaneBolt(info, bx, by, tx, ty)
-	g.ActiveSpells = append(g.ActiveSpells, bolt)
+	shot := spells.NewArcaneBolt(info, bx, by, tx, ty)
+	g.ActiveSpells = append(g.ActiveSpells, shot)
 	g.player.Anim.Casting()
 	g.faceToward(tx-bx, ty-by)
 }
@@ -610,8 +603,17 @@ func (g *Game) handleBasicMelee(cx, cy int) {
 	}
 }
 
+// sprayTickSec is how often the channelled spray lands damage.
+const sprayTickSec = 0.25
+
 func (g *Game) tryCastArcaneSpray(casterX, casterY, targetX, targetY float64, c *spells.Caster) bool {
-	info := spells.SpellInfo{Name: "arcane_spray", Level: 1, Cooldown: g.getSpellCooldown(0.15), Damage: g.getSpellDamage(3), Cost: g.spellManaCost("arcane_spray")}
+	// The registry describes one second of the channel; a damage tick lands
+	// every sprayTickSec.
+	eff := combat.ArtifactEffects["arcane_spray"]
+	stats := g.player.EffectiveStats()
+	perSec := combat.PrimaryDamage(eff, 0, stats.Strength, stats.Intelligence)
+	info := spells.SpellInfo{Name: "arcane_spray", Level: 1, Cooldown: g.getSpellCooldown(0.15),
+		Damage: max(int(float64(perSec)*sprayTickSec), 1), Cost: g.spellManaCost("arcane_spray")}
 
 	// Already channeling — key is held, updateChanneledSpray handles it.
 	if g.ActiveSpray != nil && g.ActiveSpray.Channeling {
@@ -769,7 +771,6 @@ func (g *Game) tryCastFractalCanopy(centerX, centerY float64, c *spells.Caster) 
 	return true
 }
 
-
 func (g *Game) applyChaosRayDamage(cr *spells.ChaosRay) {
 	radius := 0.6
 	for _, m := range g.Monsters {
@@ -811,7 +812,6 @@ func pointSegmentDistance(px, py, x1, y1, x2, y2 float64) float64 {
 	return math.Hypot(px-projX, py-projY)
 }
 
-
 func (g *Game) applyLightningDamage(l *spells.LightningStrike, cx, cy int) {
 	radius := 1
 	dmg := l.Info.Damage
@@ -833,7 +833,6 @@ func (g *Game) applyLightningDamage(l *spells.LightningStrike, cx, cy int) {
 		spells.OnSpellImpact(float64(cx)+0.5, float64(cy)+0.5, "lightning")
 	}
 }
-
 
 func (g *Game) applyFractalDamage(n *spells.FractalNode, cx, cy int) {
 	radius := n.Radius
@@ -901,4 +900,3 @@ func (g *Game) applyFractalCanopyHealing(fc *spells.FractalCanopy) {
 		MaxTicks: 40,
 	})
 }
-

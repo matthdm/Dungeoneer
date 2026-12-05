@@ -1,13 +1,12 @@
 package ui
 
 import (
-	"image/color"
-	"strings"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // LoreReader shows one lore entry in a panel over the game, at the moment the
@@ -24,16 +23,8 @@ type LoreReader struct {
 }
 
 const (
-	loreReaderCharW  = 6   // width of one debug-font character
-	loreReaderLineH  = 16  // height of one line of body text
-	loreReaderChrome = 100 // panel height taken by the header, title and footer
-)
-
-// loreReaderPunct maps the typographic punctuation the lore is written with
-// to characters the debug font can draw.
-var loreReaderPunct = strings.NewReplacer(
-	"—", " - ", "–", "-", "‘", "'", "’", "'",
-	"“", "\"", "”", "\"", "…", "...",
+	loreReaderLineH  = 19  // height of one line of body text
+	loreReaderChrome = 116 // panel height taken by the header, title and footer
 )
 
 // NewLoreReader creates a closed reader sized to the given screen.
@@ -49,23 +40,23 @@ func (r *LoreReader) Resize(w, h int) {
 
 func (r *LoreReader) panelSize() (w, h int) {
 	w = r.screenW - 80
-	if w > 560 {
-		w = 560
+	if w > 600 {
+		w = 600
 	}
 	if w < 200 {
 		w = 200
 	}
 	// As tall as the text needs, up to what the screen allows.
 	maxH := r.screenH - 80
-	if maxH > 360 {
-		maxH = 360
+	if maxH > 440 {
+		maxH = 440
 	}
 	h = loreReaderChrome + len(r.lines)*loreReaderLineH
 	if h > maxH {
 		h = maxH
 	}
-	if h < 140 {
-		h = 140
+	if h < 170 {
+		h = 170
 	}
 	return w, h
 }
@@ -83,16 +74,9 @@ func (r *LoreReader) bodyRows() int {
 // Open shows an entry. header is the small line above the title.
 func (r *LoreReader) Open(header, title, body string) {
 	w, _ := r.panelSize()
-	r.header = loreReaderPunct.Replace(header)
-	r.title = loreReaderPunct.Replace(title)
-	r.lines = r.lines[:0]
-	for _, para := range strings.Split(loreReaderPunct.Replace(body), "\n") {
-		if strings.TrimSpace(para) == "" {
-			r.lines = append(r.lines, "")
-			continue
-		}
-		r.lines = append(r.lines, WrapText(para, (w-40)/loreReaderCharW)...)
-	}
+	r.header = header
+	r.title = title
+	r.lines = append(r.lines[:0], skin.Wrap(body, skin.Body, w-56)...)
 	r.scroll = 0
 	r.Active = true
 }
@@ -135,28 +119,26 @@ func (r *LoreReader) Draw(screen *ebiten.Image) {
 	if !r.Active {
 		return
 	}
-	sw, sh := float32(r.screenW), float32(r.screenH)
-	vector.DrawFilledRect(screen, 0, 0, sw, sh, color.NRGBA{0, 0, 0, 150}, false)
+	skin.Veil(screen, 0.5)
 
 	w, h := r.panelSize()
 	x, y := (r.screenW-w)/2, (r.screenH-h)/2
-	fx, fy, fw, fh := float32(x), float32(y), float32(w), float32(h)
-	vector.DrawFilledRect(screen, fx, fy, fw, fh, color.NRGBA{18, 15, 24, 245}, false)
-	vector.StrokeRect(screen, fx, fy, fw, fh, 2, color.NRGBA{150, 120, 70, 255}, false)
-	vector.StrokeRect(screen, fx+4, fy+4, fw-8, fh-8, 1, color.NRGBA{80, 64, 40, 255}, false)
+	skin.Panel(screen, image.Rect(x, y, x+w, y+h))
 
-	ebitenutil.DebugPrintAt(screen, r.header, x+20, y+14)
-	DrawBigText(screen, r.title, x+20, y+30, 1.5, color.NRGBA{230, 200, 140, 255})
-	vector.StrokeLine(screen, fx+20, fy+56, fx+fw-20, fy+56, 1, color.NRGBA{80, 64, 40, 255}, false)
+	cx := x + w/2
+	skin.TextCentered(screen, r.header, skin.Small, cx, y+16, skin.Dim)
+	skin.TextCentered(screen, skin.Fit(r.title, skin.Heading, w-56), skin.Heading, cx, y+34, skin.Gold)
+	skin.Rule(screen, x+28, y+66, w-56)
 
 	rows := r.bodyRows()
 	for i := 0; i < rows && r.scroll+i < len(r.lines); i++ {
-		ebitenutil.DebugPrintAt(screen, r.lines[r.scroll+i], x+20, y+64+i*loreReaderLineH)
+		skin.Text(screen, r.lines[r.scroll+i], skin.Body, x+28, y+78+i*loreReaderLineH, skin.Parchment)
 	}
-
-	footer := "[E] Close"
 	if len(r.lines) > rows {
-		footer = "[Up/Down] Scroll   [E] Close"
+		track := image.Rect(x+w-16, y+78, x+w-11, y+78+rows*loreReaderLineH)
+		skin.Scrollbar(screen, track, float64(r.scroll)/float64(len(r.lines)-rows), float64(rows)/float64(len(r.lines)))
+		skin.HintsRight(screen, x+w-28, y+h-30, "Up/Down", "Scroll", "E", "Close")
+	} else {
+		skin.HintsRight(screen, x+w-28, y+h-30, "E", "Close")
 	}
-	ebitenutil.DebugPrintAt(screen, footer, x+w-20-len(footer)*loreReaderCharW, y+h-24)
 }

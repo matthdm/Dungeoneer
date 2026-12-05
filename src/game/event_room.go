@@ -1,6 +1,8 @@
 package game
 
 import (
+	"image"
+	"dungeoneer/ui/skin"
 	"dungeoneer/gamedata"
 	"dungeoneer/items"
 	"dungeoneer/levels"
@@ -10,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
@@ -237,127 +238,54 @@ func (g *Game) drawEventPanel(screen *ebiten.Image) {
 		return
 	}
 
-	// --- Layout constants ---
+	// --- Layout ---
 	sw, sh := g.w, g.h
-
-	// Full-screen dark overlay.
-	overlay := ebiten.NewImage(sw, sh)
-	overlay.Fill(color.NRGBA{0, 0, 0, 180})
-	screen.DrawImage(overlay, &ebiten.DrawImageOptions{})
+	skin.Veil(screen, 0.6)
 
 	const (
-		panelW    = 520
-		padX      = 24
-		padY      = 20
-		charW     = 7  // ebitenutil.DebugPrint character width
-		charH     = 13 // ebitenutil.DebugPrint line height
-		lineWrap  = 70 // chars per line for body text
-		titleScale = 2.0
+		panelW = 560
+		padX   = 30
 	)
+	lineH := skin.LineHeight(skin.Body)
+	rowH := lineH + 10
+	previewH := skin.LineHeight(skin.Small) + 2
 
-	// Wrap body text into lines.
-	bodyLines := wrapText(g.ActiveEvent.Text, lineWrap)
-	// Height: title + gap + body lines + gap + choices.
-	numChoices := len(g.ActiveEvent.Choices)
-	panelH := padY + int(charH*titleScale) + 12 +
-		len(bodyLines)*charH + 16 +
-		numChoices*(charH+6) + padY
-
-	panelX := (sw - panelW) / 2
-	panelY := (sh - panelH) / 2
-
-	// --- Panel background ---
-	bg := ebiten.NewImage(panelW, panelH)
-	bg.Fill(color.NRGBA{15, 10, 20, 240})
-	bgOp := &ebiten.DrawImageOptions{}
-	bgOp.GeoM.Translate(float64(panelX), float64(panelY))
-	screen.DrawImage(bg, bgOp)
-
-	// --- Border ---
-	borderCol := color.NRGBA{180, 150, 100, 220}
-	drawBorderRect(screen, panelX, panelY, panelW, panelH, borderCol)
-
-	// --- Title ---
-	titleW := len(g.ActiveEvent.Title) * charW * int(titleScale)
-	titleImg := ebiten.NewImage(titleW+4, int(charH*titleScale))
-	ebitenutil.DebugPrintAt(titleImg, g.ActiveEvent.Title, 0, 0)
-	titleOp := &ebiten.DrawImageOptions{}
-	titleOp.GeoM.Scale(titleScale, titleScale)
-	titleOp.GeoM.Translate(float64(panelX+padX), float64(panelY+padY))
-	titleOp.ColorScale.ScaleWithColor(color.NRGBA{240, 220, 160, 255})
-	screen.DrawImage(titleImg, titleOp)
+	bodyLines := skin.Wrap(g.ActiveEvent.Text, skin.Body, panelW-padX*2)
+	panelH := skin.TitleBarH + 8 + len(bodyLines)*lineH + 22 +
+		len(g.ActiveEvent.Choices)*rowH + previewH + 52
+	panel := skin.Centered(sw, sh, panelW, panelH)
+	skin.PanelTitled(screen, panel, g.ActiveEvent.Title)
 
 	// --- Body text ---
-	curY := panelY + padY + int(charH*titleScale) + 12
-	bodyCol := color.NRGBA{210, 200, 185, 255}
+	curY := panel.Min.Y + skin.TitleBarH + 6
 	for _, line := range bodyLines {
-		lineImg := ebiten.NewImage(panelW-padX*2+4, charH)
-		ebitenutil.DebugPrintAt(lineImg, line, 0, 0)
-		lineOp := &ebiten.DrawImageOptions{}
-		lineOp.GeoM.Translate(float64(panelX+padX), float64(curY))
-		lineOp.ColorScale.ScaleWithColor(bodyCol)
-		screen.DrawImage(lineImg, lineOp)
-		curY += charH
+		skin.Text(screen, line, skin.Body, panel.Min.X+padX, curY, skin.Parchment)
+		curY += lineH
 	}
-
-	// --- Divider ---
 	curY += 8
-	vector.StrokeLine(screen,
-		float32(panelX+padX), float32(curY),
-		float32(panelX+panelW-padX), float32(curY),
-		1, color.NRGBA{120, 100, 70, 180}, false)
-	curY += 8
+	skin.RulePlain(screen, panel.Min.X+padX, curY, panel.Dx()-padX*2)
+	curY += 12
 
 	// --- Choices ---
 	for i, ch := range g.ActiveEvent.Choices {
 		selected := i == eventPanelSelectedIdx
-		label := ch.Label
+		row := image.Rect(panel.Min.X+padX-8, curY, panel.Max.X-padX+8, curY+rowH-2)
+		clr := skin.Dim
 		if selected {
-			label = "> " + label
-		} else {
-			label = "  " + label
+			skin.SelectRow(screen, row)
+			clr = skin.GoldBright
 		}
-		// Choice row background highlight.
-		if selected {
-			hiBg := ebiten.NewImage(panelW-padX*2, charH+4)
-			hiBg.Fill(color.NRGBA{80, 60, 30, 160})
-			hiOp := &ebiten.DrawImageOptions{}
-			hiOp.GeoM.Translate(float64(panelX+padX), float64(curY-2))
-			screen.DrawImage(hiBg, hiOp)
-		}
-		choiceImg := ebiten.NewImage(panelW-padX*2+4, charH)
-		ebitenutil.DebugPrintAt(choiceImg, label, 0, 0)
-		choiceOp := &ebiten.DrawImageOptions{}
-		choiceOp.GeoM.Translate(float64(panelX+padX), float64(curY))
-		if selected {
-			choiceOp.ColorScale.ScaleWithColor(color.NRGBA{255, 220, 100, 255})
-		} else {
-			choiceOp.ColorScale.ScaleWithColor(color.NRGBA{180, 170, 155, 255})
-		}
-		screen.DrawImage(choiceImg, choiceOp)
-
-		// Preview line (smaller, indented) if present.
+		skin.Text(screen, ch.Label, skin.Body, row.Min.X+12, curY+4, clr)
+		curY += rowH
+		// What the selected choice would do, under it.
 		if ch.Preview != "" && selected {
-			prevImg := ebiten.NewImage(panelW-padX*2+4, charH)
-			ebitenutil.DebugPrintAt(prevImg, "    "+ch.Preview, 0, 0)
-			prevOp := &ebiten.DrawImageOptions{}
-			prevOp.GeoM.Translate(float64(panelX+padX), float64(curY+charH))
-			prevOp.ColorScale.ScaleWithColor(color.NRGBA{150, 140, 120, 200})
-			screen.DrawImage(prevImg, prevOp)
-			curY += charH + 6
-		} else {
-			curY += charH + 6
+			skin.Text(screen, ch.Preview, skin.Small, row.Min.X+24, curY, skin.Dim)
+			curY += previewH
 		}
 	}
 
 	// --- Footer hint ---
-	hint := "[Enter] Confirm   [Esc] Walk away"
-	hintImg := ebiten.NewImage(len(hint)*charW+4, charH)
-	ebitenutil.DebugPrintAt(hintImg, hint, 0, 0)
-	hintOp := &ebiten.DrawImageOptions{}
-	hintOp.GeoM.Translate(float64(panelX+padX), float64(panelY+panelH-padY-charH))
-	hintOp.ColorScale.ScaleWithColor(color.NRGBA{120, 110, 90, 180})
-	screen.DrawImage(hintImg, hintOp)
+	skin.HintsCentered(screen, (panel.Min.X+panel.Max.X)/2, panel.Max.Y-32, "W/S", "Choose", "Enter", "Confirm", "Esc", "Walk away")
 }
 
 // commitEventChoice executes the currently selected choice and closes the panel.

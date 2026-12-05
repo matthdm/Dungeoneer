@@ -1,10 +1,11 @@
 package ui
 
 import (
-	"image/color"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 )
 
 const toastDuration = 3.0
@@ -26,58 +27,30 @@ func (t *Toast) Update(dt float64) bool {
 	return t.TTL <= 0
 }
 
-// Draw renders the toast near the bottom centre of the screen with fade-out.
-func (t *Toast) Draw(screen *ebiten.Image, screenW, screenH int) {
+// Draw renders the toast above the skill bar, fading out at the end.
+// Draw draws the toast centred, with its top edge at top.
+func (t *Toast) Draw(screen *ebiten.Image, screenW, top int) {
 	if t.TTL <= 0 {
 		return
 	}
-	alpha := float32(1.0)
+	alpha := 1.0
 	if t.TTL < 0.5 {
-		alpha = float32(t.TTL / 0.5)
+		alpha = t.TTL / 0.5
+	}
+	// Slides down a little as it appears.
+	rise := 0
+	if age := toastDuration - t.TTL; age < 0.2 {
+		rise = -int((0.2 - age) / 0.2 * 10)
 	}
 
-	charW := 7
-	padX, padY := 14, 8
-	textW := len(t.Message) * charW
+	const padX, padY = 18, 9
+	textW := skin.Width(t.Message, skin.Body)
 	panelW := textW + padX*2
-	panelH := 16 + padY*2
+	panelH := skin.LineHeight(skin.Body) + padY*2
 	panelX := (screenW - panelW) / 2
-	panelY := screenH * 3 / 4
+	panelY := top + rise
 
-	// Background
-	bg := ebiten.NewImage(panelW, panelH)
-	bg.Fill(color.NRGBA{0, 0, 0, 180})
-	bgOp := &ebiten.DrawImageOptions{}
-	bgOp.GeoM.Translate(float64(panelX), float64(panelY))
-	bgOp.ColorScale.ScaleAlpha(alpha)
-	screen.DrawImage(bg, bgOp)
-
-	// Border (1px outline via 4 edge lines)
-	borderCol := color.NRGBA{180, 150, 100, 200}
-	top := ebiten.NewImage(panelW, 1)
-	top.Fill(borderCol)
-	bot := ebiten.NewImage(panelW, 1)
-	bot.Fill(borderCol)
-	left := ebiten.NewImage(1, panelH)
-	left.Fill(borderCol)
-	right := ebiten.NewImage(1, panelH)
-	right.Fill(borderCol)
-	drawEdge := func(img *ebiten.Image, x, y float64) {
-		op := &ebiten.DrawImageOptions{}
-		op.GeoM.Translate(float64(panelX)+x, float64(panelY)+y)
-		op.ColorScale.ScaleAlpha(alpha)
-		screen.DrawImage(img, op)
-	}
-	drawEdge(top, 0, 0)
-	drawEdge(bot, 0, float64(panelH-1))
-	drawEdge(left, 0, 0)
-	drawEdge(right, float64(panelW-1), 0)
-
-	// Text
-	textImg := ebiten.NewImage(textW+2, 14)
-	ebitenutil.DebugPrintAt(textImg, t.Message, 0, 0)
-	textOp := &ebiten.DrawImageOptions{}
-	textOp.GeoM.Translate(float64(panelX+padX), float64(panelY+padY))
-	textOp.ColorScale.ScaleAlpha(alpha)
-	screen.DrawImage(textImg, textOp)
+	r := image.Rect(panelX, panelY, panelX+panelW, panelY+panelH)
+	skin.PanelLiteAlpha(screen, r, skin.Gold, alpha)
+	skin.Text(screen, t.Message, skin.Body, panelX+padX, panelY+padY, skin.Alpha(skin.Parchment, alpha))
 }

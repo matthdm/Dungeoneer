@@ -9,340 +9,347 @@ last-touched: 2026-12-05
 
 # Plan: Quest system, quest set and quest log
 
-**Status: proposal drafted 2026-12-05 at Matthew's request. Nothing implemented. Waiting on Matthew's answers to the Open questions at the end.**
+**Status: design resolved on paper 2026-12-05 (second session). Nothing implemented. The rulings and the quest set below are the agent's, made because Matthew said "resolve the conflicts". He has not yet read them. Nothing is written into the game until he approves this file, and no line of dialogue ships until he approves the text.**
 
-A mockup of the quest log can be opened in a browser: `design-docs/mockups/quest-log.html`.
+Mockup of the log, updated to this design: `design-docs/mockups/quest-log.html`.
 
 ## Goal
 
-Quests become a real system: defined in data, tracked by a small engine, shown in a quest log and a HUD tracker. The quests themselves come from `design-docs/lore/` and ask the player to look, listen, witness, carry and refrain, not only to fetch. Every quest makes the game's central point playable: the person asking is reaching for power, the player is the hand they reach with, and the log shows honestly what each of them got out of it.
+Quests become a real system: defined in data, tracked by a small engine, shown in a quest log and a HUD tracker. The quests are the arcs already written in `design-docs/lore/`, given a frame that makes the game's philosophy something the player does and then has to live beside.
 
-## What exists today
+## What the quests have to say
 
-- A quest is a few dialogue flags in `RunState.QuestFlags` and one hard-coded map (`activeQuestItems` in `src/game/progression.game.go`).
-- Only Varn has quests. Both are the same: an item is injected into enemy loot and carried back.
-- Nothing on screen tracks a quest. There is no log and no objective marker.
-- `SelectBoss` returns Varn if one flag is set, otherwise a generic boss.
-- The five minor souls have dialogue and no quests. Seris, Mira and Kael are not in the game (plan `10A`).
+This section is the test every quest is held to. It is assembled from Matthew's own statements and the lore folder.
 
-## The idea
+1. **The Dungeon has no meaning, so everyone in it makes a purpose.** A purpose needs power to be made real. Reaching for power is what a purpose looks like from outside. Matthew: "everyone is reaching for power."
+2. **None of them would call it power.** Varn calls it the weight of holding things together. Seris calls it keeping the line. Mira calls it care. Kael calls it clarity. Both are true at once: the word they use is honest, and so is Matthew's. The game never puts the word "power" in their mouths before the ascension.
+3. **They are right about the problem.** "Being right about the problem is not the same as knowing what to build" (the archivist's coda). This repeats at every scale: the Unnamed, the six Severed, the four inheritors, and the enemies, who are what is left running when the builder is gone.
+4. **Each of the four is breaking their founder's rule, for a good reason.** Varn binds souls who never signed ("We do not govern the unconsenting"). Seris burns where nothing comes after. Mira decides what truth each soul can hold. Kael is the hand on the scale.
+5. **Helping is a transfer.** Every item handed over moves shard-power from the ruins into the one who asked. "The player helped build the god they now have to kill."
+6. **The player is the tool.** Asked, used, never consulted, like Gordon Freeman. The lore has an exact office for this: in The Bound every contract needed "a witness who had no stake in the outcome". Varn's first line to the player is "I don't trade. I witness." The player is the witness with no stake, and the hand that carries.
+7. **It does not end.** The ascended one is felled, returns, and asks again. "Every hero becomes a tyrant. Every tyrant becomes a memory. The player is the one who remembers them." The quest log is that memory.
+8. **The game does not say who is right.** No meter, no alignment, no verdict on the player. "Trust the player."
 
-Three rules, taken from the lore. Everything else follows from them.
+A quest fails this test if it warns the player in advance, scores them, lets them fix it, or closes.
 
-### 1. A quest is a transfer of power
+## Rulings on the open conflicts
 
-`cosmology.md` already says it: every task done for an NPC moves shard-power out of the ruins and into them, and "the player helped build the god they now have to kill". The system makes that literal.
+Each was open in `QS1-HANDOFF.md`. Each ruling has its reason, so Matthew can overturn one without unpicking the rest.
 
-- Every quest has two payouts: **You receive** (an item, gold, Remnants, lore, a passive) and **They take** (shard-power for the giver, called **Reach** in the UI).
-- The log shows both, side by side, before the player accepts. Nobody hides what they are doing. The player does it anyway, because the reward is good. That is the trap, and it is the same trap each NPC is in.
-- Each major NPC has a Reach meter for the run. Whoever has the most at the last floor before the boss ascends and is the boss. `SelectBoss` reads Reach. If nobody was fed, the generic guardian stands, as today.
+### 1. The lore folder wins over the text in the game
 
-### 2. The player is the instrument
+`design-docs/lore/README.md` calls the folder the source of truth, and Matthew asked for quests "based on the lore I have written". The text in the game was written without it.
 
-The player has no opinions the game records. There is no morality meter and no alignment.
+A piece of existing game text survives only if it is true in the folder's world, or can be credited to a voice the folder says is unreliable.
 
-- A quest is an **instruction**, in the giver's own words, often with a term attached: *"Don't burn anything. Just look and come back."*
-- The engine watches what the player **did**, not what they said. Each quest ends with one of three plain stamps: **As asked**, **Otherwise**, **Left undone**.
-- "Otherwise" is not a failure state. It is the only way the player speaks. The giver reacts to it in their own voice (Seris sighs, Kael notes it, Varn files it), and it is remembered across runs.
-- The log is written in nobody's voice. It holds the giver's words and a bare record of events: *"Floor 3. You found the pocket. You burned nothing."*
+| In the game today | Ruling |
+|---|---|
+| Varn chained to a post as the lock on a sealed prison (`src/dialogues/varn_*.json`, 13 trees) | Rewritten from `characters/varn.md`. One thing carries over: he wears chains he bound himself with, so "the Chainkeeper, chained" stays true. |
+| Varn's quests: clear the floor, bring the Grips, bring the Chaos Emblem | Replaced by the four beats in his file (below). The two items stay in the game as ordinary loot. |
+| `src/data/lore.json`: the Sealing, the Chain War, Varn "after the Sealing" | These contradict "no one built it as a place". They become the Mad Scholar's accounts: the lore says he reports "histories that could have happened" with full confidence. They leave the library and appear only as things he told you. |
+| `lore.json`: the First Returner, the Loop Mechanism, Abaddon Observes, What Remnants Are | Compatible with the folder (previous cyclers, the player's return, Abaddon's attention). Kept, with small wording fixes, under LR1. |
+| `lore.json`: Hollow Monk's vow, Weeping Shade's guilt | Replaced by `minor-npcs.md`. The Monk keeps a ritual, not names of the dead. The Shade lost a self; she is not guilty and does not speak. |
+| Minor-soul lines (the "expedition", "I chose this", "Oi!") | Rewritten from `minor-npcs.md`. |
+| `biome_flavor.json`, `enemy_flavor.json` in the player's first person ("I can feel them watching") | Rewritten with no "I". The player has no inner voice. Same content, said by nobody. |
+| Item text naming a "Hollow Citadel" | Rewritten when the item is next touched; artifacts are shard fragments of the six domains. |
+| Minor souls' biomes | The lore puts three of them in biomes that do not exist until `10C`. Until then they stay where the game has them, as souls that drifted (the lore says souls drift between layers). Origin and voice come from the lore now. |
+| Minor souls' sprites | Keep the game's. The lore's choices collide with later uses: Oracle is the hub librarian, Tortured Soul is Varn's last form, BlueChampion is the Door-Warden in `bestiary.md`. Proposed edit to `minor-npcs.md` for Matthew to make or refuse. |
+| `design-docs/quest-system.md` (old template) | Replaced by this design when Matthew approves it. |
+| `design-docs/hub-world.md` ("inside the Dungeon") | `the-hub.md` wins. The camp built in HP1 (a ledge over the void) already fits it. |
+| Plan `10B`: Order/Chaos and Creation/Destruction scores | Cut. A score is the game deciding what the player's acts meant, and Abaddon's own line is "I have not decided that for you." His dialogue tiers read the ledger instead: who was raised, who was felled, what was handed over. |
+| Combat domains (flame, arcane, void, iron, nature, shadow) against the six lore domains | Not the same list and not reconciled here. A quest item names its lore domain in quest data. Open question 5. |
 
-### 3. Everyone is reaching, and they reach past each other
+The dialogue choices stay (Baldur's Gate panel, Matthew's 2026-03-20 decision). The player's lines are written as acts: ask, report what was seen, agree, refuse. Never a feeling or an opinion about themselves. Wherever an NPC asks what the player thinks, one choice is to say nothing.
 
-The four major NPCs disagree in specific, written ways (`npc-relationships.md`). Some quests are the same act asked for by two people who want opposite things. The player cannot satisfy both; doing one is "Otherwise" for the other. This is where the player moves power between claimants without ever being asked what they think.
+### 2. The quest shape
 
-Even the minor souls reach: for relief, for a ritual to hold, for one more useful thing. Their quests are small, pay no Reach, and exist to show that reaching is not only what the powerful do.
+The three beats proposed last session stand, with two added. The lore's own line calls for the additions: "dethroned, they return".
 
-## Approaches considered
+| Beat | What happens | Where it comes from |
+|---|---|---|
+| **The ask** | The giver wants a thing from the ruins that carries shard-power, or wants the player present as a witness. In their words, reasonable, no warning attached. | Varn: a chain-fragment "for a binding". Seris: "Just look and come back." |
+| **The use** | The player is there when it is used. It works, and it is the giver at their best. An objection is answered with "Tell me what you would have done instead. Specifically." The choices offered are only things the player could really have done. | `varn.md`, the thief |
+| **What it left** | Later, the one it landed on speaks, in the manner of the four testimonies in `lore-fragments.md`. It cannot be called wrong and cannot be called fine. | `lore_varn_origin`, `lore_mira_truth` |
+| **The absence** | After the player fells the ascended giver, the next run shows what they were holding back. | "The alternative is what you see when you look away from me." The Overgrowth is "exactly what Kael warned would happen if he stopped tending." |
+| **The return** | The giver is back and asks again, the same first ask. The old entry is still in the log beside the new one. | Varn's three defeats; Matthew's core irony |
+
+The entry never closes. It moves from *Asked* to *Standing* and can gain lines on any later run.
+
+Refusing is allowed and is not safe either: an unfed giver does not ascend, their order does not form, and the same absence shows up sooner. There is no clean choice and nobody says so.
+
+### 3. Do they know they are reaching for power?
+
+See points 1 and 2 above. Yes, all of them reach, the minor souls too, and the player (every reward taken is someone's answer placed in the player's body). No, none of them name it. So nothing in the interface names it either.
+
+### 4. What stays and goes from the mockup
+
+Matthew liked the layout. The layout is unchanged. What the panels say changes.
+
+| In the mockup | Ruling | Why |
+|---|---|---|
+| Reach pips | Cut. In their place, a row of the actual things handed over. | The eye still sees it pile up, as goods and not as a score. |
+| The throne at the end of the row | Hidden until the player has seen that giver ascend in any run. After that it is shown. | The log knows what the player knows. From the second cycle on the player sees where the row leads and hands things over anyway. That is the irony Matthew described, and the player does it to themselves. |
+| "YOU RECEIVE / THEY TAKE +2" | Becomes **HANDED OVER** and **CARRIED**, filled in after the fact. | Same two columns. No number, no forecast. |
+| TERMS list | Cut from the screen. The giver says what they want inside the ask. The engine still watches for the deviation silently and writes it into the record afterwards. | Persuade first; the cost arrives later. |
+| The three stamps | Kept as a small mark in the giver's colour (As asked, Otherwise, Left undone), all the same ink. The large stamp that lands on a closed quest is cut. | A tool is measured by whether it did as asked. That is the giver's measure, not the game's. Nothing is stamped shut. |
+| Tabs: Asked, Done, Unasked | **Asked, Standing, Unasked.** | Nothing is done. A sentence stands. |
+
+### 5. Mira editing the log once
+
+Kept, on paper, for `10A`. It is in her file already: "She is deciding what you can hold." The reveal shows the struck line with the true line under it. Once per run at most.
+
+### 6. Who writes the lines
+
+As in LR1. The agent drafts every ask, record line and testimony in one file, quoting the lore where a line exists and marking each new line as new. Matthew approves or rewrites before any ship.
+
+## The quest set
+
+The major arcs are the ones already in `characters/*.md`. This plan adds no major quest that is not a beat in those files. Lines in quotes are Matthew's, from the lore. Everything else is described, not written; the wording is drafted later for his approval.
+
+### Varn, the Chainkeeper (playable now)
+
+First cycle, one run:
+
+| # | Quest | The ask | The player does | Silently watched | What it leaves |
+|---|---|---|---|---|---|
+| V1 | **A Link of the First Chain** | "I don't trade. I witness. Help me and I will witness your worth." A chain-fragment from a ruin of The Bound, for a binding. | Go down the floor's vault stair, bring the link back. While carried it is a usable Bound artifact; handing it over removes it from the build. | Keeping it and using it. | Handed over: the link. Nothing is carried back. |
+| V2 | **Testimony** | Someone is poisoning trust in the community he has built. Gather what three souls say. Do not act. | Hear three accounts to the end, then report. The report can only contain what was heard. | Warning the manipulator. They run, and are not on the next floor; a mark where a soul dissolved is. | He speaks with them alone. They sign a chain-contract and the harm stops. This is Varn at his best and should impress. On a later floor the signer is safe and says, in their own words, what Kael says to Varn: it was the contract or the Dungeon. |
+| V3 | **The Third Warning** | Nothing is asked. The Scavenger, whom the player has traded with, steals a preservation-shard: his third offence. Varn binds him to a radius with a chain made from the link the player carried in V1. "The suffering you see is one man's consequence… I'm asking you to look at what the cost bought." | Be there. Object, and get "Tell me what you would have done instead. Specifically." If trust is high and the player presses: "You're right that I'm not the Lawgiver. But someone has to be. Tell me who, and I will serve them." | Paying the debt from the player's own gold (the law is satisfied; he steals again on the next floor). Breaking the chain (the existing betrayal path). | The Scavenger cannot follow to later floors, so the player's trader is gone for the run. The record notes whose link it was. |
+| V4 | **What You Made** | Nothing. "He doesn't ask the player's permission." | Nothing. The entry appears already standing and lists everything handed over. | — | The boss, who says: "You built this… I can't unmake it. And the law is the law." |
+
+After he is felled, every later run:
+
+| Beat | What the player finds |
+|---|---|
+| **The absence** | His sanctuary rooms stand empty. Fewer minor souls are met on Bound floors, and marks where they dissolved are. |
+| **Still running** | The Scavenger is still inside his radius. V3's entry gains a line: *Sentence: one cycle. To be lifted by: Varn.* Varn is back but no longer holds what made the chain; "I can't unmake it." Over three runs the Scavenger goes from trading, to reaching at whoever passes, to a Bound Penitent wearing his sprite. The player can break the chain themselves. That is the player deciding alone what is good for someone, and Varn, returned, says so. |
+| **The signer** | Stands in Varn's empty room keeping the terms of a contract nobody guarantees. The Forgotten Soldier does the same thing at his post, and the player has now seen how a soul gets that way. |
+| **The return** | Varn is on floor 1 and asks for a link of the first chain. |
+
+His three later cycles, from the "NG+ Dialogue" section of his file:
+
+| # | After | Quest | The ask | The player does |
+|---|---|---|---|---|
+| V5 | first defeat | **The Unfinished Appeal** | He "does not question whether the system is right. He questions whether he implemented it correctly." He was writing an appeal when The Bound ended, and wants the pages. | Find three pages on Catacomb floors. Each is a readable object and a lore entry (`lore_bound_collapse` is one). The last stops mid-sentence. He files them. There is no court to file them with, so he becomes it. |
+| V6 | second defeat | **What the Law Is Missing** | "Is there something in the law I am missing? Not in my enforcement — in the law itself." | Bring him the words of the ones the law landed on: the bound Scavenger, the signer, and the civic primer whose last line is "We do not govern the unconsenting." The report holds only what the player heard or carried. He changes one thing and not the premise. |
+| V7 | third defeat | **Someone Better** | "Perhaps order requires someone better than me." He hands over his own chain. | Carry it to anyone, or to no one. Whoever receives it holds what he held. If the player keeps it, it hangs at his plinth in the camp, and the game does not say what that means. |
+
+Agent's calls here that the lore does not settle: the thief in V3 is the Scavenger (the lore says "a survivor from one of the lesser domain ruins" and separately "someone the player knows"; the Scavenger is both, and stealing is his reflex in `minor-npcs.md`); the link from V1 is the chain in V3; the binding outlasts Varn's defeat.
+
+### The minor souls (playable now)
+
+Each one is a small copy of where a great arc ends: a purpose still running with nothing behind it. None of them is a puzzle. None pays shard-power.
+
+| Soul | Reaches for | Quest | The player does | What it leaves |
+|---|---|---|---|---|
+| Forgotten Soldier | An end to duty that only an authority can grant | **Relief** — "I have not been relieved." | Stand the post while he steps off it. He takes one step and stops: the player has no authority to relieve him. Tell Varn about the post and Varn relieves him properly, by procedure, and gives him a new one at Varn's door. | He is better. He is also the first soul the player delivered to Varn. After Varn falls he is at the empty door: "I have not been relieved." |
+| Hollow Monk | The form holding | **The Third Observance** — "The third observance holds the form regardless." | Wait until he finishes before he will speak. Then stand where the second celebrant stood. Nothing to time, nothing to solve. He shares a record; it may be one of the wrong ones. | On later runs the observance has a pause in it for the one who stood there. If the player does not come, he waits in the pause. Help gave him more form to keep. |
+| Weeping Shade | Nothing she can name | **(no title)** | Stay near and do nothing. Pieces of a life in The Veil surface as lore "when something coherent is nearby". Fighting in her room sinks them. | The entry takes its title from the last piece that surfaced. Next run she has lost it again and the log has not. The log is the only place her self is kept. |
+| Scavenger | One more useful thing | **Be Specific** — "What's it worth to you? Be specific." | Each run, one thing the player is really carrying buys one portion of how The Endless ended. Five portions. The last costs an equipped artifact. | The player knows him and has paid him by the time V3 happens. |
+| Mad Scholar | Relief from the weight of what he holds | **The Eighteenth Paper** | Listen to the end. He says he cannot vouch for it, once, and keeps talking. | His accounts go into the log, all in the same ink. An account gains the line *You saw this.* only if the player later sees the thing. The old game lore (the Sealing, the Chain War) lives here. He does not remember the player next time. |
+
+### Unasked
+
+| # | Quest | What happens | Ships with |
+|---|---|---|---|
+| U1 | **Go Back Before the Floor Forgets You** | A previous cycler's warning (`glyph-language.md`). Returning to the floor's first room before the exit finds what they left. | this plan |
+| U2 | **Assessed** | A deep room with Azazel's weight in it. The record reads only: *You were assessed.* | `10C` |
+| U3 | **What Was It For** | After the boss, one more page: "What do you believe this was for?" No objectives. | `10B` |
+
+### Seris, Mira, Kael (on paper until `10A`)
+
+Their asks are the Phase 0–3 beats and the three defeats in their files, in the same five-beat frame. This table is the outline; the old plan's per-quest tables for them are withdrawn.
+
+| | The ask (their words) | The use, at their best | What it left | The absence | Asks the player to be the check |
+|---|---|---|---|---|---|
+| Seris | "Don't burn anything. Don't try to help. Just look and come back." | Burns corruption out of a soul who then persists. | `lore_seris_distinction`: "I think the quality is already changing. I do not know how to tell her." A Keeper's Echo. | Blight spreads on Gehenna floors. | "I need someone who will tell me honestly if they see me stop being careful." |
+| Mira | "Don't correct them. Don't help. Don't tell them I sent you. Just listen." | A story that holds a dissolving soul together. | `lore_mira_truth`: "correct in her assessment and still wrong to make it." | Souls she held come apart; more of the Dissolved. | "Tell me when I'm doing it." |
+| Kael | "If it's invasive, don't touch it. Come back." | A firebreak that saves a section; the displaced are frightened and orderly. | `lore_kael_garden`: "the gardener and the garden are never as separate as the gardener believes." | The Overgrowth. | "The gardener is part of the ecology." |
+
+Withdrawn from the old set: *You Have Dressed It Differently* (the lore says Seris said it once and chose never to repeat it; a quest that makes her send it again contradicts her), the pick-a-side quests that paid one giver or the other, the Monk's timed ritual, the Scholar's true-or-false check.
+
+## Approaches considered (engine)
 
 | | Approach | Good | Bad |
 |---|---|---|---|
-| A | Keep quests as dialogue flags; add a log that reads the flags | Cheapest. No new engine. | Cannot express "be present", "refrain", "report what you saw". Log text would be duplicated by hand per flag. Every new quest is more hard-coding. |
-| **B** | **Quests defined in data, tracked by a small engine in a new pure package (`src/quest`, no Ebiten imports, like `src/combat`). The game layer feeds it events; dialogue gets a few new actions and conditions.** | One place for quest logic; unit-testable without launching the game; 30 quests are authored as JSON; the log draws straight from the same data. | A new package and a new save field. A handful of odd quests need a small Go hook. |
-| C | Each quest scripted in Go | Anything is possible. | 30 hand-written quests, no shared log format, hard for an agent or Matthew to author. |
+| A | Keep quests as dialogue flags; add a log that reads the flags | Cheapest. | Cannot express "be present", "refrain", "report what you saw", or an entry that changes on a later run. |
+| **B** | **Quests defined in data, tracked by a small engine in a new pure package (`src/quest`, no Ebiten imports, like `src/combat`). The game layer feeds it events.** | One place for quest logic; unit-testable without launching the game; the log draws from the same data. | A new package and two save fields. |
+| C | Each quest scripted in Go | Anything is possible. | No shared log format; hard to author. |
 
-**Recommended: B.** It is the only one that carries the quest set below, and the repo already has the pattern (`src/combat` is pure and tested; the game layer adapts it).
+**Recommended: B.**
 
 ## How the system works
 
 ### Quest definition (data)
 
-One JSON file per giver under `src/data/quests/`. Each quest has:
+One JSON file per giver under `src/data/quests/`.
 
 | Field | Meaning |
 |---|---|
-| `id`, `giver`, `title` | Identity. The giver is an NPC id or `none` for unasked quests. |
-| `ask` | The giver's words, quoted in the log. |
-| `offer` | When it can be offered: giver phase, biome, floor range, earlier outcomes, meta-save conditions (reuses the dialogue condition types). |
+| `id`, `giver`, `title` | Identity. The giver is an NPC id, or `none` for unasked quests. |
+| `ask` | The giver's words, quoted in the log. May be empty. |
+| `offer` | When it can be offered: giver phase, biome, floor range, earlier marks, meta-save conditions (reuses the dialogue condition types). |
 | `objectives` | Ordered steps, each of one kind (below). |
-| `terms` | Things the player was told not to do. Breaking one never fails the quest; it changes the stamp to "Otherwise". |
-| `receive` | What the player gets, per stamp. |
-| `take` | Reach the giver gains, per stamp. |
-| `record` | The bare lines written to the log as steps complete. |
-| `rival` | Another quest id that this one's completion resolves as "Otherwise". |
+| `watch` | Deviations the engine notices without telling the player. One being seen sets the mark to Otherwise and adds a record line. It never fails the quest. |
+| `handed` | What goes to the giver: item ids, each with its lore domain. |
+| `carried` | What the player has afterwards. |
+| `record` | The bare lines written as steps complete. Nobody's voice: *Floor 4. You watched the chain go on.* |
+| `after` | Lines added to the standing entry on later runs, each with a meta-save condition, and the id of a world consequence (an absence, a remnant). |
 
 ### Objective kinds
-
-A small fixed set. Each is driven by an event the game layer already has or can raise cheaply.
 
 | Kind | The player must | Driven by |
 |---|---|---|
 | `reach` | get to a marked room or spot | room-entry check (as event rooms do today) |
 | `carry` | bring an item to someone | existing `has_item` / `take_item` |
-| `listen` | hear a soul out to the end of their dialogue | dialogue-ended event |
+| `listen` | hear a soul out to the end | dialogue-ended event |
 | `witness` | be present, and do nothing, while something happens | a timer that runs while the player is in the room and has not attacked |
-| `hold` | keep enemies off a spot or a person for a time | wave spawn at a spot; timer |
+| `hold` | stay on a spot, or keep enemies off it, for a time | timer; optional wave spawn |
 | `slay` | kill one named target | monster-death event |
-| `report` | tell the giver what was seen | a dialogue node whose choices are unlocked by what the player actually did |
+| `report` | tell the giver what was seen | a dialogue node whose choices are unlocked only by what the player did |
 
-### Term kinds
+### Watch kinds
 
-| Term | Broken when |
-|---|---|
-| `no_harm` | the player damages anything in the marked room |
-| `no_domain` | the player uses a skill of a named domain (Seris: no fire) |
-| `no_touch` | the player steps on marked tiles |
-| `no_tell` | the player picks a marked dialogue choice (Mira: do not say who sent you) |
-| `in_time` | the player leaves the floor first |
+`harm` (damage dealt in the marked room), `domain` (a skill of a named domain used), `touch` (marked tiles stepped on), `tell` (a marked dialogue choice picked), `left` (the floor left first), `paid` (the player's own gold or item given in place of the subject's), `kept` (a quest item still held or used past a step).
 
 ### Engine and wiring
 
 - `src/quest`: definitions, per-run state, `Apply(event) []Change`. Pure Go, no Ebiten.
-- The game layer raises events: entered room, dialogue ended, choice picked, item gained, monster killed, skill used, floor left.
-- Dialogue gets three actions (`offer_quest`, `resolve_quest`, `add_reach`) and two conditions (`quest_state`, `quest_stamp`), so existing trees keep working and new ones can branch on what the player did.
-- Run state: a `Quests` field on `RunState`, saved with the run. Meta save: per quest, the last stamp and a count, so NG+ versions can refer to it.
-- Quest places are picked from room tags by the floor seed, like props and vaults, so a resumed run puts them in the same rooms.
-- At most three quests are open at once and at most two are offered per floor. A run is seven floors; more than that is noise.
-
-### What Reach changes in the world (later phase)
-
-A giver with Reach leaves marks on the floors that follow, in the same run. This is the Fable part: the world shows what you fed.
-
-| Giver | Mark |
-|---|---|
-| Varn | Chained doors that open only when the room is cleared; bound souls standing at intersections. |
-| Seris | Rooms burned clean: fewer enemies, and whatever was in them is ash. |
-| Mira | One thing per floor is not what it appears (a wall, a chest, a marker). Always accurate on second look. |
-| Kael | Overgrowth closes some paths and opens others; the floor's resting spot may be gone. |
-
-This hooks into the Living Dungeon generation deltas (7B) and is the last phase, after the quests themselves are playable.
+- The game layer raises events: entered room, dialogue ended, choice picked, item gained or given, monster killed, skill used, floor left.
+- Dialogue gets actions `offer_quest`, `advance_quest`, `hand_over` and conditions `quest_state`, `quest_mark`, so existing trees keep working.
+- Run state: a `Quests` field on `RunState`, saved with the run.
+- Meta save: a capped list of **standing entries** (quest id, run number, mark, what was handed over, lines added since), and per giver whether the player has seen them ascend. Saved through `src/storage`.
+- **No Reach number anywhere.** `SelectBoss` picks the giver with the most things handed over this run; a tie goes to higher trust; nothing handed over gives the generic guardian.
+- World consequences are small and named: `absence_<giver>` (fewer minor souls, dissolved-soul marks, an empty sanctuary) and `remnant_<quest>` (an NPC or enemy with a chosen sprite at a seed-picked spot). Both depend only on the floor seed and the meta save at run start, so a resumed run rebuilds them.
+- Quest places are picked from room tags by the floor seed.
+- At most three quests open and two offered per floor.
 
 ## The quest log
 
-Working title on screen: **ASKED OF YOU**. Opened with `J`. Mockup: `design-docs/mockups/quest-log.html`.
+Title on screen: **ASKED OF YOU**. Opened with `J`.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  ASKED OF YOU                              [ Asked ]  Done   Unasked    Esc  │
+│  ASKED OF YOU                           [ Asked ]  Standing  Unasked    Esc  │
 ├───────────────────────────┬──────────────────────────────────────────────────┤
 │ VARN · The Chainkeeper    │  ┌────┐  THE THIRD WARNING                        │
-│  Reach ■■■□□□ ♛           │  │ por│  Varn, the Chainkeeper · Catacomb · Fl 4  │
+│  ▣ link  ▣ three accounts │  │ por│  Varn, the Chainkeeper · Catacomb · Fl 4  │
 │  > The Third Warning      │  └────┘                                           │
-│    Testimony        done  │  "Set the anchor where he can see it. He was      │
-│                           │   warned three times. This is the fourth thing."  │
-│ SERIS · The Ember         │                                                   │
-│  Reach ■□□□□□ ♛           │  ASKED OF YOU                                     │
-│    Look, and Come Back    │   ✓ Be present for the sentence                   │
-│                           │   ▸ Set the anchor at the thief's feet            │
-│ THE FORGOTTEN SOLDIER     │   · Return to Varn                                │
+│    Testimony     as asked │  "The suffering you see is one man's consequence  │
+│                           │   ... I'm asking you to look at what the cost     │
+│ THE FORGOTTEN SOLDIER     │   bought."                                        │
 │    Relief                 │                                                   │
-│                           │  TERMS                                            │
-│                           │   Do not pay his debt for him.                    │
-│                           │                                                   │
-│                           │  YOU RECEIVE            THEY TAKE                 │
-│                           │   Warden's Link          Varn  +2 Reach           │
-│                           │   40 gold                                         │
+│                           │  ASKED OF YOU                                     │
+│ THE SCAVENGER             │   ▸ Be present                                    │
+│    Be Specific            │                                                   │
+│                           │  HANDED OVER            CARRIED                   │
+│                           │   —                      —                        │
 │                           │                                                   │
 │                           │  RECORD                                           │
-│                           │   Floor 4. You watched the chain go on.           │
+│                           │   Floor 4. The chain was made from the link       │
+│                           │   you carried.                                    │
 └───────────────────────────┴──────────────────────────────────────────────────┘
 ```
 
-**Parts**
-
-- **Left: by giver.** Each major giver has a header with their Reach as pips and a throne at the end of the row. The throne is what the pips are counting toward. Minor souls have no meter.
-- **Right: one quest.** Portrait, title, where and when. The ask, in quotes. Objectives. Terms. The two payouts side by side. The record.
-- **Tabs.** *Asked* (open). *Done* (closed this run, each with its stamp). *Unasked* (things nobody requested that the Dungeon noticed; see the quest set).
-- **Stamps.** A closed quest gets one of three stamps pressed across its header: AS ASKED, OTHERWISE, LEFT UNDONE. No colour says good or bad; all three are the same ink.
-- **HUD tracker.** Outside the log, top right: the tracked quest's title, its current step, and a small arrow at the screen edge pointing to that step's room on this floor. Three lines, no more. `T` cycles which quest is tracked.
-
-**Polish**
-
-- Drawn with panels, portraits and the bitmap font the dialogue box and tooltips already use, not debug text.
-- The panel slides in; the world pauses while it is open (the rule PT1 set for dialogue).
-- A completed step is struck through with a short stroke animation; a stamp lands with a small shake.
-- A new quest pulses once in the list and the tracker shows a one-line toast in the existing toast style.
-- Each giver's section is tinted by their domain: Bound steel, Pyre ember, Veil violet, Canopy green.
-- Mouse and keys both work (arrows to move, Enter to track, 1/2/3 for tabs).
-- **Once, the log lies.** In Mira's third quest she edits an entry in the player's own log. When the player finds out, the edited line is shown struck through with the true line beneath it, in her violet. It happens once per run at most, and the log is never wrong again that run.
-- **In the hub**, the Done tab becomes a ledger across all runs: for each major NPC, how many times the player raised them and how many times the player felled them. The Empty Thrones in the camp show the same thing in the world.
-
-## The quest set
-
-31 quests. Titles and the givers' lines are proposals; where a line is in quotes and comes from `design-docs/lore/`, it is Matthew's. "Otherwise" lists the deviations the engine would recognise.
-
-### Varn, the Chainkeeper (The Bound · Catacomb)
-
-What his quests are about: you are the instrument between judgment and consequence, which is exactly what he was.
-
-| # | Quest | He asks | You do | Otherwise | They take |
-|---|---|---|---|---|---|
-| V0 | **A Link of the First Chain** | *"I don't trade. I witness. Help me and I will witness your worth."* Recover a chain-fragment from a ruin of The Bound. | `reach` the floor's vault, `carry` the fragment back. The fragment hangs at the Forgotten Soldier's post, and he has not been relieved. | Kill the Soldier to take it. (Doing his quest, *Relief*, first lets you take it freely.) | +1 |
-| V1 | **Testimony** | Gather, do not act: three souls' accounts of someone poisoning trust in his community. | `listen` ×3, then `report`. The choices you can report are only the accounts you heard to the end. | Warn the manipulator before reporting (they run); or leave out the account that shows they act from fear. | +2 |
-| V2 | **The Third Warning** | The thief is the **Scavenger**, whom you have traded with. Varn passes sentence and hands you the anchor. *"The suffering you see is one man's consequence."* | `witness` the sentence, then set the anchor (`reach`). The Scavenger is bound to a radius for the rest of the floor and cannot trade beyond it. | Pay the debt yourself from your own gold (*"You paid. The law is satisfied. Nothing is solved."*); or break the anchor, which is the existing betrayal path. | +2 |
-| V3 | **What You Made** | Nothing. The entry appears in the log already closed, with one record line: *He did not ask.* | — | — | all of it |
-| V+1 | **The Unfinished Appeal** (after one defeat) | He arrived in the Dungeon mid-sentence. Pages of the appeal he was writing are in the Catacomb. He wants them. | `reach` ×3 readable pages, `carry` them back. Each page is also a lore entry. | Read the last page yourself before returning it: it is an appeal against his own enforcement. | +1 |
-| V+2 | **A Piece of the Break** (after two) | The existing NG+ quest: a fragment of the chains you broke. | `slay` the thing wearing it in a deep room, `carry`. | Keep it. It is a usable artifact. | +2 |
-| V+3 | **Someone Better** (after three) | *"Perhaps order requires someone better than me."* He gives you his chain and asks you to carry it to whoever should hold it. He does not say who. | `carry` to any major NPC, or to the Forgotten Soldier, or to no one. | There is no "as asked" here. Whoever receives it takes his Reach. Keeping it gives it to you, and the log notes that under *They take*: **You**. | moves |
-
-### Seris, the Ember (The Pyre · Gehenna)
-
-What her quests are about: she needs eyes that are not hers. You are her witness, and a witness who acts is useless to her.
-
-| # | Quest | She asks | You do | Otherwise | They take |
-|---|---|---|---|---|---|
-| S0 | **Look, and Come Back** | *"Don't burn anything. Don't try to help. Just look and come back."* | `reach` the blight pocket and walk its length. The blighted do not attack unless struck. Terms: `no_harm`, `no_domain` fire. | Strike anything. *"I told you to look. Now I have to figure out what you changed."* The next quest starts harder. | +1 |
-| S1 | **What the Vessel Left** | The source is a Pale archivist who does not know what they carry. Learn their history; then be present when she asks their consent. | `listen` on two floors, `witness` the consent, then `hold`: keep what comes out of the archivist off Seris while she works. | Tell the archivist what is in them before she can. They refuse the extraction and the blight stays in the run. | +2 |
-| S2 | **Ash Where You Slept** | Nothing. She burns the floor's vault before you reach it because the blight got there first. Afterwards she offers help, *"not as restitution"*. | Accept: she walks one floor with you and burns corruption off you (healing). Decline: *"That's fair."* | Either is as asked. This one has no terms, only a loss and an offer. | +1 |
-| S3 | **Tell Me If I Stop Being Careful** | *"I need someone who will tell me honestly if they see me stop being careful."* | `witness` three burnings on one floor. Two are pointed at something. One may not be. Then `report`. | Miss a burning. At the boss door she says *"tell me what I burned that I shouldn't have. Specifically."* You can only name it if you were there. | +2 |
-
-### Mira, the Veil (The Veil · Mirror Halls)
-
-What her quests are about: you carry stories between people. She never asks you to lie outright until she does.
-
-| # | Quest | She asks | You do | Otherwise | They take |
-|---|---|---|---|---|---|
-| M0 | **Just Listen** | *"Don't correct them. Don't help. Don't tell them I sent you. Just listen."* | `reach` the soul, `listen`, then `report`: she asks three questions about what they said and how. Terms: `no_tell`. | Correct them, or say her name. She thanks you just as warmly, and the log notes that she asked a fourth question. | +1 |
-| M1 | **The Useful Middle** | Two souls remember the same ending differently and each is coming apart on the other's version. Carry one account to each. She wrote both. | `carry` (words, not items) ×2. Both souls hold. | Give either one the other's account. One of them is gone on the next floor. | +2 |
-| M2 | **A Small Adjustment** | Nothing. She edits one entry in your log on this floor so that you avoid a room. It was the right call. | You find out from another soul; the log shows the struck-through line. Then `report` to her: *"Does it matter?"* | Go back to the room she steered you from. It was exactly as dangerous as she judged. | +1 |
-| M3 | **Where the Story Doesn't Fit** | *"I can see the story it's been telling about itself and the places where that story is wrong."* Press three seams. | `reach` ×3 rooms where the geometry is wrong. Each press changes the floor: a wall is gone, a shortcut opens. | Leave one unpressed. The floor is less convenient and she has less. | +2 |
-
-### Kael, the Root (The Canopy · Moss)
-
-What his quests are about: you are a measuring tool. He wants accurate readings and no noise.
-
-| # | Quest | He asks | You do | Otherwise | They take |
-|---|---|---|---|---|---|
-| K0 | **Extent** | *"If it's invasive, don't touch it. Come back."* | `reach` three growths of a bloom and `report` native or invasive. The invasive kind grows toward light, so the floor's braziers give it away. Terms: `no_touch`. | Step in it, or report wrongly. He does not penalise; *"He notes this."* The log notes it too. | +1 |
-| K1 | **Firebreak** | Watch three points while his burn finishes. Report if the spread crosses the line. | `hold` ×3 in sequence. Between them a displaced soul asks: *"Does he understand what this place was to us?"* | Leave a point early; the bloom crosses and one room of the floor is lost to it. | +2 |
-| K2 | **Correct Weighting** | Nothing. He prunes the floor's resting spot. *"I gave the ecology precedence over your preference."* | Opens *Show Me* below. | — | +1 |
-| K3 | **The System Is Listening** | He gives you three markers. Set them on what he has assessed as growing. Whatever is unmarked on that floor withers. | `reach` ×3 named rooms. | Mark something else. It lives; one of his does not. He recalculates. | +2 |
-
-### Between them
-
-One act, two people asking for opposite things. Completing one stamps the other "Otherwise".
-
-| # | Quest | The claim | They take |
-|---|---|---|---|
-| X1 | **The Right to Know** (Varn against Mira) | A soul you have spoken with is stable because Mira rewrote how their world ended. Varn: tell them. Mira: don't. Tell them, and they are gone within two floors, as happened once before. Keep silent, and they thank you for nothing in particular. | Varn +2 or Mira +2 |
-| X2 | **Show Me** (the pruned soul against Kael) | Kael is withdrawing the Moss from a soul he judges a drain. *"Show me. What are they growing toward? What does it produce? When?"* Find what the soul has been making (it is in a dead-end room) and `report` it specifically, or do not. | Kael +1 either way. He is the only one who gains from being corrected. |
-| X3 | **Source and Fire** (Seris with Kael) | The one arrangement that works: Kael identifies, Seris burns, Kael tends. You carry the mark from him to her. The mark is on a room where someone lives. | Seris +1 and Kael +1 |
-| X4 | **You Have Dressed It Differently** (Seris to Varn) | She asks you to repeat one sentence to him. He does not answer. The quest closes. Nobody receives anything and nobody takes anything. The record line is: *He did not respond.* | none |
-
-### The minor souls
-
-Small, one step, no Reach. Available in any run where the soul appears.
-
-| # | Quest | The ask | You do |
-|---|---|---|---|
-| N1 | **Relief** (Forgotten Soldier) | *"I have not been relieved."* | Stand his post (`hold` at the intersection against what comes from the interior). He takes one step off it and stops. He tells you how The Bound was organised. He lets you past, which matters for V0. |
-| N2 | **The Third Observance** (Hollow Monk) | The observance needs a second body and has not had one since the archive. | Stand at three marks in order, each when he finishes a line. No combat. He shares a record. It may be one of the wrong ones. |
-| N3 | **—** (Weeping Shade) | She does not speak. The quest has no title until it ends. | `witness`: stay near her without acting. Fragments of a life in The Veil surface as lore. If you fight within her room, they sink. The title fills in with whatever surfaced last. |
-| N4 | **Be Specific** (Scavenger) | *"What's it worth to you? Be specific."* | Each run they want one thing you are actually carrying, for one portion of how The Endless ended. Five portions across runs. The last costs an equipped artifact. |
-| N5 | **The Eighteenth Paper** (Mad Scholar) | He tells you three things about this floor. One is wrong and he cannot tell which. | Check them (`reach`) and `report`. The two true ones are real help: a vault's direction, an elite's weakness. He will not remember your answer. |
-
-### Unasked
-
-Nobody gives these. They appear in the *Unasked* tab only after the fact.
-
-| # | Quest | What happens |
-|---|---|---|
-| U1 | **Go Back Before the Floor Forgets You** | An inscription from an earlier cycler. Returning to the floor's first room before taking the exit finds what they left there. |
-| U2 | **Assessed** | A room with weight in it (Azazel's sediment). Doing nothing in it is the only pass. The log records only: *You were assessed.* |
-| U3 | **What Was It For** | After the boss, the log has one more page: a question, no objectives, no rewards. It is the hook for Abaddon in plan `10B`. |
+- **Left: by giver.** Under a major giver's name, the things handed to them this run, as small icons. A throne ends the row only once the player has seen that giver ascend.
+- **Right: one entry.** Portrait, title, where and when. The ask in quotes. Steps. The two columns. The record.
+- **Tabs.** *Asked*: open this run. *Standing*: everything done, on this run and every earlier one, newest first; an entry that gained a line this run is marked. *Unasked*: what nobody requested.
+- **Marks.** A standing entry shows *as asked*, *otherwise* or *left undone* beside its title in the giver's colour.
+- **HUD tracker.** Top right: the tracked quest's title, its current step, an arrow at the screen edge toward that step's room. Three lines. `T` cycles.
+- **Polish.** Panels, portraits and the bitmap font the dialogue box uses. The panel slides in and the world pauses. A finished step is struck through. A new entry pulses once; a standing entry that changed pulses once. Each giver's section is tinted by domain.
+- **In the hub** the Standing tab is the whole ledger, and the Empty Thrones in the camp show, per giver, how many times the player raised them and how many times felled them.
 
 ## Scope
 
-**In:** the `src/quest` engine and its tests; quest data files; the game-layer events and room/spot placement; the dialogue actions and conditions; the quest log and HUD tracker; Reach and `SelectBoss`; Varn's quests rebuilt as V0–V3 and V+1–V+3; the five minor-soul quests; X4 and U1.
+**In:** the `src/quest` engine and tests; quest data; game-layer events and seed-picked places; dialogue actions and conditions; the log and tracker; `SelectBoss`; Varn V1–V7 with his trees rewritten from the lore; the five minor souls with their lines rewritten; U1; the absence and remnant consequences for Varn; the hub ledger.
 
-**Out, authored here but delivered with other plans:** every quest that needs Seris, Mira or Kael (S, M, K, X1–X3) ships with `10A`, which becomes mostly data once this engine exists. U2 needs the deep biomes (`10C`). U3 needs Abaddon (`10B`). World marks from Reach are the last phase and can slip.
+**Out, authored here and delivered elsewhere:** Seris, Mira, Kael (`10A`); U2 (`10C`); U3 (`10B`); `lore.json` and the flavor files (LR1, under ruling 1).
 
-**Out entirely:** a morality or alignment meter; quest-giver map icons beyond the tracker arrow; voice.
+**Out entirely:** any meter, score or alignment; quest-giver map icons beyond the tracker arrow; voice.
 
 ## File envelope
 
-**Touched:** new `src/quest/` (engine, tests); new `src/data/quests/*.json`; `src/embed.go` (the new data directory); new `src/game/quests.game.go`, `quest_places.game.go`; `src/game/npc.game.go` (new actions and conditions), `npc_data.go`, `boss_selection.go`, `progression.game.go` (retire `activeQuestItems`), `runstate.go`, `runsave.go`, `metasave.go`, `vault.game.go` (`levelSide`, for per-level quest spots), `autoplay.go` (the bot must accept and close the log); `src/dialogue/types.go`, `loader.go`; `src/dialogues/varn_*.json` and the five minor-soul trees; new `src/ui/quest_log.go`; `src/hud/` (tracker); `src/controls/` (two bindings); `src/game/camp.game.go` (thrones read the ledger); `design-docs/quest-system.md` (replace the old template with this design).
+**Touched:** new `src/quest/`; new `src/data/quests/*.json`; `src/embed.go`; new `src/game/quests.game.go`, `quest_places.game.go`; `src/game/npc.game.go`, `npc_data.go`, `boss_selection.go`, `progression.game.go` (retire `activeQuestItems`), `runstate.go`, `runsave.go`, `metasave.go`, `vault.game.go` (`levelSide`), `autoplay.go`, `camp.game.go`; `src/dialogue/types.go`, `loader.go`; `src/dialogues/varn_*.json` and the five minor-soul files; new `src/ui/quest_log.go`; `src/hud/`; `src/controls/`; `design-docs/quest-system.md`.
 
-**Forbidden:** `src/combat/`, `src/entities/` AI and bosses, `src/levels/` generation, `src/coords/`.
+**Forbidden:** `src/combat/`, `src/entities/` AI and bosses, `src/levels/` generation, `src/coords/`, and `design-docs/lore/` (Matthew's; propose edits, do not make them).
 
 ## Test cases (to be approved before implementation)
 
-1. Every quest file loads; ids are unique; every objective and term kind is known; every `rival` and `offer` reference resolves; every giver exists.
+1. Every quest file loads; ids are unique; every objective and watch kind is known; every `offer` and `after` reference resolves; every giver exists; every handed item names a lore domain.
 2. Each objective kind advances on its event and on nothing else; steps complete in order.
-3. Breaking a term changes the stamp to Otherwise and never blocks completion.
-4. Completing a quest with a rival stamps the rival Otherwise and pays only one side's Reach.
-5. Leaving the floor with an `in_time` quest open stamps it Left undone.
-6. Reach totals pick the boss; a tie goes to higher trust; zero Reach gives the generic boss.
-7. Quest state survives a mid-run save and load, including which steps are done and which terms are broken.
-8. Stamps and counts persist in the meta save through `src/storage`; an NG+ quest is offered only after the stamp it depends on.
-9. Quest places are the same for the same seed and never sit on a door, the spawn, the exit or a blocked tile.
-10. `report` choices are offered only for things the player did (not listening to a soul removes that account).
-11. No more than three quests open and two offered per floor.
-12. The world is paused while the log is open; the bot can open, read and close it.
+3. A watched deviation sets the mark to Otherwise, adds its record line, and never blocks completion. Nothing about it is exposed before it happens.
+4. Leaving the floor with a floor-bound quest open marks it Left undone.
+5. `report` choices are offered only for things the player did.
+6. The giver with the most things handed over is the boss; a tie goes to higher trust; none gives the guardian.
+7. Quest state survives a mid-run save and load.
+8. A finished quest becomes a standing entry in the meta save through `src/storage`; the list is capped and old saves load with it empty.
+9. An `after` line is added exactly once when its condition first holds, and the entry is flagged as changed for that run.
+10. The throne is hidden for a giver until the meta save records their ascension.
+11. Quest places and world consequences are the same for the same seed and meta save, and never sit on a door, the spawn, the exit or a blocked tile.
+12. No more than three quests open and two offered per floor.
+13. The world is paused while the log is open; the bot can open, read and close it.
 
 ## Phases
 
+### Phase 0: Approval
+- [ ] 0.1 Matthew reads the rulings and the quest set and approves or changes them.
+- [ ] 0.2 One draft file of every line (asks, records, testimonies, Varn's trees, the minor souls' lines), lore lines marked as his and new lines as new. Matthew approves or rewrites.
+
 ### Phase 1: Engine
-- [ ] 1.1 `src/quest`: definitions, state, events, stamps, Reach. Tests 1–6, 10, 11.
-- [ ] 1.2 Save and meta-save fields. Tests 7, 8.
+- [ ] 1.1 `src/quest`: definitions, state, events, marks. Tests 1–6, 12.
+- [ ] 1.2 Run-save and meta-save fields, standing entries. Tests 7–10.
 
 ### Phase 2: Game wiring
-- [ ] 2.1 Raise events from the game layer; quest places by seed. Test 9.
-- [ ] 2.2 Dialogue actions and conditions; `SelectBoss` reads Reach.
+- [ ] 2.1 Events from the game layer; places by seed. Test 11.
+- [ ] 2.2 Dialogue actions and conditions; `SelectBoss`.
 
 ### Phase 3: The log
-- [ ] 3.1 `ui/quest_log.go` to the mockup; HUD tracker and edge arrow; bindings. Test 12.
-- [ ] 3.2 Stamps, strike-through, new-quest pulse, domain tints.
+- [ ] 3.1 `ui/quest_log.go` to the mockup; tracker and edge arrow; bindings. Test 13.
+- [ ] 3.2 Marks, strike-through, pulses, domain tints.
 
-### Phase 4: Quests that work today
-- [ ] 4.1 Varn V0–V3 replacing the two loot fetches; Varn's trees updated.
-- [ ] 4.2 Minor souls N1–N5.
-- [ ] 4.3 X4, U1; Varn V+1–V+3.
-- [ ] 4.4 Bot run of seven floors; screenshots of the log and tracker.
+### Phase 4: Content (needs 0.2)
+- [ ] 4.1 Varn V1–V4; his trees rewritten.
+- [ ] 4.2 The five minor souls.
+- [ ] 4.3 The absence, the bound Scavenger and the signer on later runs; the return.
+- [ ] 4.4 V5–V7; U1.
+- [ ] 4.5 Bot runs across three cycles with a prepared meta save; screenshots of the log.
 
-### Phase 5: World marks from Reach (can slip)
-- [ ] 5.1 Varn's marks; hooks for the other three.
+### Phase 5: Cleanup
+- [ ] 5.1 Hub ledger and Empty Thrones.
+- [ ] 5.2 `CLAUDE.md`, `_QUEUE.md`, `design-docs/roadmap.md`, `design-docs/quest-system.md`; notes in `10A`, `10B`, LR1.
 
-### Phase 6: Cleanup
-- [ ] 6.1 Hub ledger and Empty Thrones.
-- [ ] 6.2 Update `CLAUDE.md`, `_QUEUE.md`, `design-docs/roadmap.md`, `design-docs/quest-system.md`; note in `10A` that its quests are authored here.
+Phases 1–3 need only Phase 0.1's answer on the engine and log. Phase 4 needs 0.2.
 
 ## Acceptance criteria
 
-- [ ] A run offers at least four quests and no floor offers more than two (bot log).
-- [ ] Varn's arc is playable end to end through V0–V3 and he ascends on Reach, not on a single flag.
-- [ ] The log matches the mockup's layout and shows both payouts for every quest.
-- [ ] Each of the three stamps is reachable in at least one implemented quest.
-- [ ] Tests 1–12, `go build ./...`, `go test ./...`, the wasm build and `benchmarker --check` pass.
-- [ ] Human playtest: the tracker is readable in a fight and the log does not need explaining.
+- [ ] Varn's first cycle is playable end to end and he ascends because of what was handed to him.
+- [ ] On the run after he is felled, the player meets the absence, the bound Scavenger, the changed V3 entry and Varn's first ask again.
+- [ ] No number, meter or forecast of consequences appears anywhere in the log.
+- [ ] Each of the three marks is reachable in at least one quest.
+- [ ] Tests 1–13, `go build ./...`, `go test ./...`, the wasm build and `benchmarker --check` pass.
+- [ ] Human playtest: Matthew says the quests say what the lore says.
 
 ## Open questions (Matthew)
 
-1. **Does Reach replace trust, or sit beside it?** Recommendation: beside it. Trust stays as how an NPC talks to you; Reach is what you gave them. They can disagree (a Varn you fed and insulted), and that is interesting.
-2. **Show "They take" before the player accepts?** Recommendation: yes. The honesty is the point, and it is what makes helping feel like complicity instead of a surprise twist.
-3. **Varn's two existing fetches (the Grips, the Chaos Emblem):** replace with V0–V2, or keep the items as what V0 and V+2 hand over? Recommendation: replace the quests, keep the items as rewards.
-4. **The Scavenger as the thief in V2.** It makes the lore's "someone the player knows" concrete with a soul already in the game. It also means Varn's law can cost the player their trader for a floor. Agree?
-5. **Mira editing the log (M2).** It is the strongest idea here and the riskiest: a player may read it as a bug. The reveal has to be unmissable. Keep, soften, or cut?
-6. **Should the three other arcs wait for `10A`,** or should `10A` be pulled forward once the engine exists (it becomes mostly data plus three boss fights)? Recommendation: wait; ship Varn and the minor souls first and playtest the system on them.
-7. **The names** *Reach* and *Asked of You*. Yours to change.
-8. **Who writes the final lines?** Recommendation: as in LR1. The agent drafts every `ask` and `record` line in one reviewable file from the lore docs; Matthew approves or rewrites before any ship.
+1. **Do the rulings stand?** Most of all ruling 1 (the lore folder wins, so Varn's thirteen dialogue trees are rewritten, not extended) and ruling 2 (the five beats).
+2. **The Scavenger as the thief, bound past Varn's defeat, ending as a Bound Penitent after three runs.** It costs the player a trader and a soul they know. Is that the weight you want, or too much to do to one of five minor souls?
+3. **The throne that appears only after you have seen the ascension.** Yes, or never show it?
+4. **Refusing a giver.** As drafted, an unfed giver does not ascend and the absence shows anyway. Should a run with nobody fed end at the generic guardian as today, or at something the lore names (a Chain-Warden grown large, as "what is left running")?
+5. **Artifact domains.** The combat system has flame, arcane, void, iron, nature, shadow. The lore has Bound, Pyre, Veil, Canopy, Pale, Endless. "Your artifact set is your answer" only works if an artifact belongs to a lore domain. Map the six onto the six, tag each artifact by hand, or leave it?
+6. **Quest rewards.** The 2026-03-24 decision says the best ability items are quest rewards. Under "a transfer", what a giver hands back should be a piece of their own domain. Varn's first ask gives nothing by his own word. What should V2 and V3 leave the player carrying?
+7. **Names.** *Asked of You*, *Standing*, *Handed over*, *Carried*. Yours to change.
 
 ## Progress log
 
 | Date | Phase | Status | Notes |
 |------|-------|--------|-------|
-| 2026-12-05 | Draft | awaiting review | Written from `design-docs/lore/` (characters, relationships, cosmology, the hub, the player, minor NPCs, glyph warnings), the current quest flags, `SelectBoss`, and plans `10A` and `LR1`. Nothing implemented. |
+| 2026-12-05 | Draft | awaiting review | First draft: 31 quests, a visible Reach meter, stamps and terms. Nothing implemented. |
+| 2026-12-05 | Draft | quest set rejected, log liked | Matthew: "I like the quest log, but the quests themselves, I'm not sure they really capture what we are trying to evoke." A three-beat shape was proposed and left unanswered. The game's text and the lore folder were found to describe different worlds. |
+| 2026-12-05 | Draft | conflicts resolved on paper, awaiting Matthew | Matthew: "resolve the conflicts… I really need the quests to capture the true spirit of the philosophy of the game." The agent re-read all of `design-docs/lore/`, the Varn trees, `lore.json`, the flavor files and `npc_data.go`, then ruled on every open conflict and rewrote the quest set, the log wording and the engine fields in this file. The mockup was updated to match and was not opened in a browser. The old 31-quest set and the Reach sections were removed from this file; they are in the committed version (`git show HEAD:plans/QS1-quest-system.md`). No code, data, dialogue or lore file was touched. |
 
 ## What was NOT changed (intentional)
 
-- `design-docs/quest-system.md` was left as it is. It is an older template that disagrees with the lore files ("The Gilded Lie", sanity decay). It is replaced only when this plan is approved.
-- No code, data or dialogue was touched.
+- Nothing under `src/`. No dialogue, data or lore entry was rewritten; ruling 1 says what will be, after approval.
+- Nothing under `design-docs/lore/`. One edit is proposed for Matthew to make or refuse: the sprite lines in `minor-npcs.md` (ruling 1).
+- `design-docs/quest-system.md` is still the old template until this is approved.
+- Plans `10A`, `10B` and LR1 were given a one-line pointer to the rulings and are otherwise unchanged.

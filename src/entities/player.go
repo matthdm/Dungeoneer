@@ -742,15 +742,6 @@ func (p *Player) getEquipmentStatModifiers() StatModifiers {
 		if v, ok := it.Stats["Intelligence"]; ok {
 			mod.IntelligenceMod += v
 		}
-		// MaxMana is expressed as an Intelligence bonus rather than a direct
-		// pool add, so it flows through the same derived-stat formula as
-		// everything else (MaxMana = 20 + Intelligence*5, RecalculateStats) —
-		// every CR1 artifact carries this in its Stats map, but nothing read
-		// it before, so the "+N Max Mana" on every artifact tooltip was
-		// cosmetic only.
-		if v, ok := it.Stats["MaxMana"]; ok {
-			mod.IntelligenceMod += v
-		}
 		if v, ok := it.Stats["Luck"]; ok {
 			mod.LuckMod += v
 		}
@@ -793,6 +784,14 @@ func (p *Player) RecalculateStats() {
 		p.MaxHP = 1
 	}
 	p.MaxMana = 20 + (p.Stats.Intelligence+p.TempModifiers.IntelligenceMod+equip.IntelligenceMod)*5
+	// "+N Max Mana" on an item is N mana, like "+N Max HP" above. Until
+	// 2026-12-05 it was added to Intelligence instead, so a "+10 Max Mana"
+	// artifact gave 50 mana and ten points of spell damage scaling.
+	for _, it := range p.Equipment {
+		if it != nil {
+			p.MaxMana += it.Stats["MaxMana"]
+		}
+	}
 	p.Damage = 5 + (p.Stats.Strength+equip.StrengthMod)*2
 	p.AttackRate = 60 - (p.Stats.Dexterity+equip.DexterityMod)*2
 	if p.HP > p.MaxHP {

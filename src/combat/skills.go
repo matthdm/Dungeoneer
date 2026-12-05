@@ -71,6 +71,21 @@ type ArtifactEffect struct {
 	SpellDamageBase   int     // base spell damage before stat scaling
 	SpellDamagePerINT float64 // damage per point of Intelligence
 	SpellDamagePerSTR float64 // damage per point of Strength (slash_combo)
+
+	// ThornsPct (thornweave_vest): a melee attacker takes this share of the
+	// blow it lands, before the player's own protections. Thorns wound but
+	// never kill. Applied where enemy hits land: entities.Monster's attack in
+	// the game, enemyStrikes in the simulator.
+	ThornsPct int
+
+	// Healing field (fractal_canopy): for HealFieldSec seconds the caster,
+	// standing in it, is healed once a second by an amount that grows from
+	// HealPerSecMin to HealPerSecMax over HealGrowSec. The game layer applies
+	// it (the field is a spell on the ground); the simulator mirrors it.
+	HealPerSecMin int
+	HealPerSecMax int
+	HealGrowSec   float64
+	HealFieldSec  float64
 }
 
 // ArtifactEffects is the engine's registry of known artifact IDs → effects.
@@ -82,46 +97,54 @@ var ArtifactEffects = map[string]ArtifactEffect{
 	"ironbreaker_gauntlets": {
 		Cooldown:         3.0,
 		Domain:           "iron",
-		DamageMultiplier: 1.5,
+		DamageMultiplier: 1.8,
 		AOERadius:        1.5,
+		CastRange:        2.0, // a slam around the caster, whatever the class's own reach
 	},
 	"shroud_cloak": {
-		Cooldown:         8.0,
+		Cooldown:         12.0,
 		Domain:           "shadow",
-		DamageMultiplier: 2.0,
+		DamageMultiplier: 1.2,
 		IsBlinkStrike:    true,
 		CastRange:        5.0, // gap-closer: a 4-tile blink plus reach
-		DurationSec:      3.0, // shadow window; shadows_return resets CD mid-window for perma-shadow
+		DurationSec:      1.0, // shadow window; shadows_return shortens the cooldown for each hit landed in it
 	},
 	"wardens_medallion": {
-		Cooldown:           10.0,
+		Cooldown:           12.0,
 		Domain:             "nature",
 		IsTaunt:            true,
 		TauntRadius:        4.0,
 		DurationSec:        4.0,
-		DamageReductionPct: 30,
+		DamageReductionPct: 15,
 		MaxHPBonus:         8,
+		// The taunt is also a shield bash: it strikes a target in reach, and
+		// still goes off (for the damage reduction) when nothing is.
+		DamageMultiplier:   1.0,
+		CastsWithoutTarget: true,
 	},
 	"ashbound_chain": {
-		Cooldown:    10.0,
-		Domain:      "void",
-		IsRoot:      true,
-		CastRange:   6.0,
-		DurationSec: 2.0,
+		Cooldown:         10.0,
+		Domain:           "void",
+		IsRoot:           true,
+		CastRange:        6.0,
+		DurationSec:      1.5,
+		DamageMultiplier: 1.0, // the chain lashes as it binds
 	},
 	"grave_reaper": {
-		Cooldown:            20.0,
+		Cooldown:            6.0,
 		Domain:              "void",
 		IsExecute:           true,
-		ExecuteThresholdPct: 20,
+		ExecuteThresholdPct: 30,
+		CastRange:           3.0,
 	},
 	// Void Rift VFX pilot pair (2026-07-26)
 	"void_rift_catalyst": {
-		Cooldown:         9.0,
+		Cooldown:         8.0,
 		Domain:           "void",
-		DamageMultiplier: 1.4,
+		DamageMultiplier: 1.8,
+		AOERadius:        2.0, // the rift tears at everything beside the target
 		IsRoot:           true,
-		DurationSec:      1.5,
+		DurationSec:      1.0,
 	},
 	"voidbound_pendant": {
 		Cooldown:         0,
@@ -133,8 +156,8 @@ var ArtifactEffects = map[string]ArtifactEffect{
 		Cooldown:        0,
 		Domain:          "flame",
 		IsPassive:       true,
-		BurnDPS:         5,
-		BurnDurationSec: 3.0,
+		BurnDPS:         16,
+		BurnDurationSec: 4.0,
 	},
 
 	// ── Wave 2: meta-build skill artifacts ────────────────────────────────
@@ -144,7 +167,7 @@ var ArtifactEffects = map[string]ArtifactEffect{
 		Cooldown:     0,
 		Domain:       "nature",
 		IsPassive:    true,
-		DamageCapPct: 12,
+		DamageCapPct: 15,
 		MaxHPBonus:   8,
 	},
 	// Perma-Shadow enabler: hitting an enemy while in shadow reduces Shroud Cloak CD by 3s
@@ -152,7 +175,7 @@ var ArtifactEffects = map[string]ArtifactEffect{
 		Cooldown:            0,
 		Domain:              "shadow",
 		IsPassive:           true,
-		ShroudCooldownReset: 3.0,
+		ShroudCooldownReset: 0.5,
 	},
 	// Duration extender: passive +20% to all skill durations
 	"void_mirror_pendant": {
@@ -165,7 +188,7 @@ var ArtifactEffects = map[string]ArtifactEffect{
 	"arcane_surge": {
 		Cooldown:            8.0,
 		Domain:              "arcane",
-		SurgeDmgPerCooldown: 12,
+		SurgeDmgPerCooldown: 18,
 		CastRange:           8.0,
 	},
 	// CDR ring: passive -10% to all active cooldowns
@@ -179,8 +202,9 @@ var ArtifactEffects = map[string]ArtifactEffect{
 	"blood_price": {
 		Cooldown:   12.0,
 		Domain:     "void",
-		HPCostPct:  25,
-		DamageFlat: 200,
+		HPCostPct:  6,
+		DamageFlat: 90,
+		AOERadius:  2.0, // the blood bursts around the target
 		CastRange:  6.0,
 	},
 	// Sacrifice sustain: passive on-kill heal (20% max HP)
@@ -188,7 +212,7 @@ var ArtifactEffects = map[string]ArtifactEffect{
 		Cooldown:      0,
 		Domain:        "void",
 		IsPassive:     true,
-		HealOnKillPct: 20,
+		HealOnKillPct: 2,
 	},
 
 	// ── Game spells (registered for engine damage; visuals stay in spells.game.go) ──
@@ -196,72 +220,98 @@ var ArtifactEffects = map[string]ArtifactEffect{
 	// stays truthful whichever combat path is live.
 	"fireball": {
 		Cooldown: 3.0, Domain: "flame", IsProjectile: true, AOERadius: 2.0,
-		SpellDamageBase: 25, SpellDamagePerINT: 2.0, ManaCost: 8, CastRange: 8.0,
+		SpellDamageBase: 22, SpellDamagePerINT: 1.6, ManaCost: 8, CastRange: 8.0,
 		// The burn is what makes fireball a primer (Burning) and what Wildfire
 		// doubles. Added with the synergy system (SY1).
 		BurnDPS: 6, BurnDurationSec: 4.0,
 	},
+	// arcane_bolt and slash_combo are the classes' left-click attacks. The game
+	// fires them from its own click handler, not through an engine slot, and
+	// reads these numbers (handleArcaneBolt, handleSlashCombo); the simulator
+	// presses them whenever no skill is ready. They are extra to the engine's
+	// automatic basic attack, which keeps running while a target is selected.
 	"arcane_bolt": {
-		Cooldown: 0.8, Domain: "arcane", IsProjectile: true,
-		SpellDamageBase: 12, SpellDamagePerINT: 1.5, ManaCost: 2, CastRange: 8.0,
+		Cooldown: 0.3, Domain: "arcane", IsProjectile: true,
+		SpellDamageBase: 3, SpellDamagePerINT: 0.5, ManaCost: 2, CastRange: 8.0,
 	},
+	// arcane_spray is a held channel the game runs outside the engine: every
+	// 0.25 s it deals 3 + INT/2 to everything in its cone and it drains its
+	// mana cost per second. This entry is one second of that channel, so the
+	// simulator and the tooltips describe what the game does.
 	"arcane_spray": {
-		Cooldown: 1.5, Domain: "arcane", AOERadius: 2.0,
-		SpellDamageBase: 8, SpellDamagePerINT: 1.0, ManaCost: 5, CastRange: 5.0,
+		Cooldown: 1.0, Domain: "arcane", AOERadius: 2.0,
+		SpellDamageBase: 12, SpellDamagePerINT: 2.0, ManaCost: 5, CastRange: 5.0,
 	},
 	"lightning": {
-		Cooldown: 2.0, Domain: "arcane", IsChain: true, ChainCount: 3,
-		SpellDamageBase: 20, SpellDamagePerINT: 1.5, ManaCost: 6, CastRange: 8.0,
+		Cooldown: 2.5, Domain: "arcane", IsChain: true, ChainCount: 3,
+		SpellDamageBase: 14, SpellDamagePerINT: 1.0, ManaCost: 6, CastRange: 8.0,
 	},
 	// AoE fields: SpellDamageBase is DPS; engine applies DPS × DurationSec as one
 	// hit, and the field then counts as an active DoT on the target for
 	// DurationSec (resonance_crystal).
 	"lightning_storm": {
 		Cooldown: 6.0, Domain: "arcane", IsAOEField: true, DurationSec: 3.0,
-		SpellDamageBase: 15, SpellDamagePerINT: 1.0, ManaCost: 25, CastRange: 8.0,
+		SpellDamageBase: 11, SpellDamagePerINT: 0.7, ManaCost: 20, CastRange: 8.0,
 	},
 	"fractal_bloom": {
 		Cooldown: 3.0, Domain: "nature", AOERadius: 2.0,
-		SpellDamageBase: 18, SpellDamagePerINT: 1.0, ManaCost: 20, CastRange: 8.0,
+		SpellDamageBase: 14, SpellDamagePerINT: 0.7, ManaCost: 12, CastRange: 8.0,
 	},
 	// fractal_canopy: nature AoE field, 4s; total dmg = DPS × duration
 	"fractal_canopy": {
-		Cooldown: 8.0, Domain: "nature", IsAOEField: true, DurationSec: 4.0,
-		SpellDamageBase: 10, SpellDamagePerINT: 0.8, ManaCost: 15, CastRange: 8.0,
+		Cooldown: 16.0, Domain: "nature", IsAOEField: true, DurationSec: 4.0,
+		SpellDamageBase: 8, SpellDamagePerINT: 0.6, ManaCost: 15, CastRange: 8.0,
 		CastsWithoutTarget: true, // a healing field placed by the cursor
+		HealPerSecMin: 1, HealPerSecMax: 2, HealGrowSec: 3, HealFieldSec: 5,
 	},
 	// chaos_ray: high-damage void beam (elite-tier)
 	"chaos_ray": {
 		Cooldown: 5.0, Domain: "void",
-		SpellDamageBase: 40, SpellDamagePerINT: 2.5, ManaCost: 12, CastRange: 10.0,
+		SpellDamageBase: 34, SpellDamagePerINT: 2.0, ManaCost: 12, CastRange: 10.0,
 	},
-	// slash_combo: rapid melee strikes — knight's active skill, STR-scaling
+	// slash_combo: the knight's three-swing combo. One entry stands for the
+	// average swing: spells.SlashComboHits gives the real cooldown and damage
+	// of each (1.0x, 1.2x and 1.8x weapon damage over 0.95 s), and every swing
+	// hits whatever stands in its arc.
 	"slash_combo": {
-		Cooldown: 0.6, Domain: "iron",
-		SpellDamageBase: 15, SpellDamagePerSTR: 1.5,
+		Cooldown: 0.32, Domain: "iron", DamageMultiplier: 1.33, AOERadius: 1.5,
 	},
 
 	// ── Build-enabling stat items ───────────────────────────────────────────────
 	// arcane_tempo_belt: CDR belt (pairs with arcane_tempo_ring in mage builds)
 	"arcane_tempo_belt": {IsPassive: true, Domain: "arcane", CooldownReductionPct: 10},
 	// quicksilver_talisman: iron speed talisman — +15% attack speed
-	"quicksilver_talisman": {IsPassive: true, Domain: "iron", AttackSpeedPct: 15},
+	"quicksilver_talisman": {IsPassive: true, Domain: "iron", AttackSpeedPct: 30},
 	// iron_will_band: +2 STR ring; adrenaline stacking is future work
-	"iron_will_band": {IsPassive: true, Domain: "iron", StrBonus: 2},
+	"iron_will_band": {IsPassive: true, Domain: "iron", StrBonus: 3},
 	// lifedrinker_robe: +10 MaxHP robe, heal 6 HP flat on kill
-	"lifedrinker_robe": {IsPassive: true, Domain: "nature", MaxHPBonus: 10, HealOnKillFlat: 6},
+	"lifedrinker_robe": {IsPassive: true, Domain: "nature", MaxHPBonus: 10, HealOnKillFlat: 1},
 	// hollow_sigil: +6 MaxMana sigil; void skills cost HP instead of mana
-	"hollow_sigil": {IsPassive: true, Domain: "void", VoidCostsHP: true},
+	"hollow_sigil": {IsPassive: true, Domain: "void", VoidCostsHP: true, DamageBonusPct: 25},
 	// blood_vow_amulet: drain 5 HP/s passively; +20% damage when below 50% HP
-	"blood_vow_amulet": {IsPassive: true, Domain: "void", HPDrainPerSec: 5, DamageBonusLowHPPct: 20},
+	"blood_vow_amulet": {IsPassive: true, Domain: "void", DamageBonusLowHPPct: 30},
 	// marrow_ring: −15 max HP, +12% damage always
-	"marrow_ring": {IsPassive: true, Domain: "void", MaxHPMod: -15, DamageBonusPct: 12},
+	"marrow_ring": {IsPassive: true, Domain: "void", MaxHPMod: -10, DamageBonusPct: 20},
 	// resonance_crystal: CDR + skill duration + 8% spell damage per active DoT
-	"resonance_crystal": {IsPassive: true, Domain: "arcane", CooldownReductionPct: 8, SkillDurationPct: 10, DoTDmgBonusPct: 8},
+	"resonance_crystal": {IsPassive: true, Domain: "arcane", CooldownReductionPct: 8, SkillDurationPct: 10, DoTDmgBonusPct: 25},
 	// thornweave_vest: +8 MaxHP; thorn return damage is future work
-	"thornweave_vest": {IsPassive: true, Domain: "nature", MaxHPBonus: 8},
+	"thornweave_vest": {IsPassive: true, Domain: "nature", MaxHPBonus: 8, ThornsPct: 80},
 	// voidweave_wraps: +12 MaxHP, +20% skill duration
 	"voidweave_wraps": {IsPassive: true, Domain: "void", MaxHPBonus: 12, SkillDurationPct: 20},
+}
+
+// ClassPrimary is the artifact ID of a class's left-click attack.
+func ClassPrimary(class string) string {
+	if class == "knight" {
+		return "slash_combo"
+	}
+	return "arcane_bolt"
+}
+
+// PrimaryDamage is the damage of one left-click attack before any crit.
+func PrimaryDamage(eff ArtifactEffect, weaponDamage, strength, intelligence int) int {
+	return eff.SpellDamageBase + int(float64(intelligence)*eff.SpellDamagePerINT) +
+		int(float64(strength)*eff.SpellDamagePerSTR) + int(float64(weaponDamage)*eff.DamageMultiplier)
 }
 
 // RegisterArtifact adds or replaces an entry in the engine registry.

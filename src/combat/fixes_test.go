@@ -40,8 +40,10 @@ func TestBurnDealsFullDamageAt60Hz(t *testing.T) {
 	state.TargetHP, state.TargetMaxHP = 10000, 10000
 	state.PassiveArtifacts = []string{"ember_mantle"}
 
+	mantle := ArtifactEffects["ember_mantle"]
+	want := int(float64(mantle.BurnDPS) * mantle.BurnDurationSec)
 	burnDmg := 0
-	for i := 0; i < 60*5; i++ {
+	for i := 0; i < 60*int(mantle.BurnDurationSec+2); i++ {
 		var events []Event
 		state, events = eng.Tick(state, nil)
 		for _, ev := range events {
@@ -50,11 +52,11 @@ func TestBurnDealsFullDamageAt60Hz(t *testing.T) {
 			}
 		}
 	}
-	if burnDmg != 15 {
-		t.Fatalf("burn dealt %d over its 3s duration, want 15", burnDmg)
+	if burnDmg != want {
+		t.Fatalf("burn dealt %d over its duration, want %d", burnDmg, want)
 	}
-	if got := 10000 - state.TargetHP; got != 15 {
-		t.Fatalf("target lost %d HP, want 15", got)
+	if got := 10000 - state.TargetHP; got != want {
+		t.Fatalf("target lost %d HP, want %d", got, want)
 	}
 	if state.BurnActive {
 		t.Fatal("burn still active after its duration")

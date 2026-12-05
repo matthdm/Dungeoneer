@@ -2,6 +2,7 @@ package game
 
 import (
 	"dungeoneer/audio"
+	"dungeoneer/combat"
 	"dungeoneer/constants"
 	"dungeoneer/entities"
 	"dungeoneer/fov"
@@ -660,7 +661,7 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 }
 
 // floorRestHealPct is the share of max HP restored on descending a floor.
-const floorRestHealPct = 25
+const floorRestHealPct = combat.FloorRestHealPct
 
 // advanceFloor moves to the next floor or triggers victory.
 // Uses a fade-out→floor load→fade-in transition when Transition is available.

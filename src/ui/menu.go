@@ -11,7 +11,6 @@ import (
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -80,16 +79,7 @@ func (m *Menu) Draw(screen *ebiten.Image) {
 	DrawMenuTitleText(screen, m.title, menuX, menuY, menuW, menuH)
 	DrawMenuOptions(screen, m, menuX, menuY, menuW)
 
-	// Draw instructions (optional): uses a simple fixed line spacing. If you
-	// need localized or variable-height instructions, replace this with a
-	// proper text-measure/layout routine.
-	if len(m.instructions) > 0 {
-		instructionPosY := menuY + menuH - m.style.instructionTextHeight
-		instructionPosX := menuX + m.style.optionPaddingX
-		for i, line := range m.instructions {
-			ebitenutil.DebugPrintAt(screen, line, int(instructionPosX), int(instructionPosY+float32(i*15))) // 15px line spacing
-		}
-	}
+	drawMenuInstructions(screen, &m.style, m.instructions, menuX, menuY, menuW, menuH)
 }
 
 // Update handles input for the menu (navigation, selection)

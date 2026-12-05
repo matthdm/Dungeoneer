@@ -25,4 +25,9 @@ const (
 	// channelled spell) hit the current target. The engine applies the mark
 	// rules for it: it detonates the target's mark or leaves its own.
 	ActionExternalHit ActionType = "external_hit"
+	// ActionPrimaryHit: the class's click attack (slash combo), which the game
+	// layer runs outside the engine, struck the current target. The engine
+	// applies what a passive adds to a weapon hit (ember_mantle's burn). It
+	// never detonates or leaves a skill mark, like an auto-attack.
+	ActionPrimaryHit ActionType = "primary_hit"
 )

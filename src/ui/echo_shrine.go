@@ -2,10 +2,11 @@ package ui
 
 import (
 	"fmt"
-	"image/color"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -72,43 +73,37 @@ func (e *EchoShrine) Draw(screen *ebiten.Image) {
 	if !e.Active {
 		return
 	}
-	w, h := e.screenW, e.screenH
-
-	bg := ebiten.NewImage(w, h)
-	bg.Fill(color.NRGBA{8, 5, 18, 240})
-	screen.DrawImage(bg, &ebiten.DrawImageOptions{})
-
-	ebitenutil.DebugPrintAt(screen, "ECHO SHRINE  [Esc] Close  [Up/Down] Select  [X] Banish", w/2-120, 12)
+	win, body := listWindow(screen, e.screenW, e.screenH, "Echo Shrine")
+	skin.HintsCentered(screen, (win.Min.X+win.Max.X)/2, listFooterY(win), "Up/Down", "Select", "X", "Banish", "Esc", "Close")
 
 	if len(e.Entries) == 0 {
-		ebitenutil.DebugPrintAt(screen, "No echoes recorded yet. Complete a run to leave an echo.", w/2-150, h/2)
+		cx, cy := (win.Min.X+win.Max.X)/2, (body.Min.Y+body.Max.Y)/2
+		skin.TextCentered(screen, "No echoes linger here yet.", skin.Body, cx, cy-10, skin.Parchment)
+		skin.TextCentered(screen, "Finish a run, in death or in victory, to leave one.", skin.Small, cx, cy+12, skin.Dim)
 		return
 	}
 
-	y := 36
+	const rowH = 46
+	y := body.Min.Y + 4
 	for i, entry := range e.Entries {
-		rowH := 40
-		rowBg := ebiten.NewImage(w-40, rowH-2)
-		if i == e.SelectedIdx {
-			rowBg.Fill(color.NRGBA{80, 40, 120, 200})
-		} else {
-			rowBg.Fill(color.NRGBA{25, 15, 40, 180})
-		}
-		rop := &ebiten.DrawImageOptions{}
-		rop.GeoM.Translate(20, float64(y))
-		screen.DrawImage(rowBg, rop)
-
-		label := fmt.Sprintf("Run %d | Floor %d | %s", entry.RunIndex, entry.DeathFloor, entry.DeathCause)
-		if entry.DeathCause == "" {
-			label = fmt.Sprintf("Run %d | Floor %d | victory", entry.RunIndex, entry.DeathFloor)
-		}
-		ebitenutil.DebugPrintAt(screen, label, 28, y+4)
-		if i == e.SelectedIdx {
-			ebitenutil.DebugPrintAt(screen, "[X] Banish this echo", 28, y+18)
-		}
-		y += rowH
-		if y > h-20 {
+		if y+rowH > body.Max.Y {
 			break
 		}
+		row := image.Rect(body.Min.X, y, body.Max.X, y+rowH-4)
+		selected := i == e.SelectedIdx
+		tx, ty := listRow(screen, row, selected)
+
+		nameClr := skin.Parchment
+		if selected {
+			nameClr = skin.GoldBright
+		}
+		skin.Text(screen, fmt.Sprintf("Run %d", entry.RunIndex), skin.Bold, tx, ty, nameClr)
+		fate, fateClr := "Fell to "+entry.DeathCause, skin.Dim
+		if entry.DeathCause == "" {
+			fate, fateClr = "Victorious", skin.Good
+		}
+		skin.Text(screen, fate, skin.Small, tx, ty+18, fateClr)
+		skin.TextRight(screen, fmt.Sprintf("Floor %d", entry.DeathFloor), skin.Body, row.Max.X-14, ty+8, skin.Parchment)
+		y += rowH
 	}
 }

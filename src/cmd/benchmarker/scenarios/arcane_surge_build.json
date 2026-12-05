@@ -1,12 +1,13 @@
 {
-  "name": "Arcane Surge Build — Floor 8",
+  "name": "Arcane Surge Build",
   "class": "mage",
-  "artifacts": ["arcane_tempo_ring", "ashbound_chain", "ironbreaker_gauntlets", "wardens_medallion", "soul_harvest", "void_mirror_pendant", "arcane_surge"],
+  "artifacts": ["arcane_tempo_ring", "ashbound_chain", "lightning", "wardens_medallion", "soul_harvest", "void_mirror_pendant", "arcane_surge"],
   "stats": { "Strength": 4, "Dexterity": 4, "Vitality": 8, "Intelligence": 22, "Luck": 6 },
-  "floor": 4,
+  "floor": 6,
   "biome": "arcane_halls",
   "enemy_pool": ["melee", "ranged", "elite"],
-  "iterations": 1000,
+  "iterations": 500,
   "skill_rotation": ["slot_2", "slot_3", "slot_4", "auto", "slot_7", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"],
-  "stat_priority": ["int", "int", "vit"]
+  "stat_priority": ["int", "int", "vit"],
+  "mode": "run"
 }

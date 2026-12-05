@@ -38,6 +38,10 @@ type SimOptions struct {
 	// TraceIteration.
 	Trace          io.Writer
 	TraceIteration int
+	// Mode, when set, overrides every scenario's mode (ModeRun or ModeStream).
+	Mode string
+	// DodgePct, when above 0, overrides every scenario's dodge_pct.
+	DodgePct int
 }
 
 // Reasons a ready skill did not fire, beyond the engine's Fail* constants.
@@ -587,6 +591,12 @@ func RunSimulation(engine CombatEngine, scenario Scenario) SimResult {
 // enemies; cooldowns persist across kills so the numbers reflect sustained
 // play, not burst. The same scenario and options always give the same result.
 func Simulate(scenario Scenario, opts SimOptions) SimResult {
+	if opts.Mode != "" {
+		scenario.Mode = opts.Mode
+	}
+	if scenario.Mode == ModeRun {
+		return simulateRun(scenario, opts)
+	}
 	iterations := max(scenario.Iterations, 1)
 	duration := opts.DurationSec
 	if duration <= 0 {

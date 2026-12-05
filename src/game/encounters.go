@@ -1,6 +1,7 @@
 package game
 
 import (
+	"dungeoneer/combat"
 	"dungeoneer/entities"
 	"dungeoneer/levels"
 	"math/rand/v2"
@@ -86,12 +87,13 @@ var encounterTemplates = []EncounterTemplate{
 // base + difficulty*ramp, where difficulty runs from 0 on the first floor to 1
 // on the last. These are the difficulty knobs for regular enemies. They were
 // 1.0+0.5d (HP) and 1.0+0.3d (damage) until 2026-12-04, when the playtest bot
-// was losing about a quarter of its health per floor.
+// was losing about a quarter of its health per floor. The values live in
+// combat/rundata.go so the benchmarker scales its enemies the same way.
 const (
-	enemyHPBase  = 1.25
-	enemyHPRamp  = 1.0
-	enemyDmgBase = 1.25
-	enemyDmgRamp = 0.75
+	enemyHPBase  = combat.EnemyHPBase
+	enemyHPRamp  = combat.EnemyHPRamp
+	enemyDmgBase = combat.EnemyDmgBase
+	enemyDmgRamp = combat.EnemyDmgRamp
 )
 
 // enemyBudget returns the max enemies for a floor.

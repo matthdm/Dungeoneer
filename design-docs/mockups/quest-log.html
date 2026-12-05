@@ -81,12 +81,12 @@
 </style>
 </head>
 <body>
-<p class="note">Mockup of the quest log (plan QS1). Layout, wording and behaviour only: the game would draw this with its own panels, portraits and bitmap font. Click quests and tabs. Look at <b>The Third Warning</b> for the standard layout, <b>A Small Adjustment</b> (Done) for the edited entry, and <b>Someone Better</b> for a quest where the taker is you.</p>
+<p class="note">Mockup of the quest log (plan QS1), updated 2026-12-05 to the resolved design: no Reach number, no terms list, no stamp that closes a quest. Layout is unchanged. Click quests and tabs. Look at <b>The Third Warning</b> under <b>Asked</b>, then the same quest under <b>Standing</b> as it reads two runs later. The throne beside Varn's name is shown because this player has already seen him ascend; before that it is hidden.</p>
 
 <div class="stage">
   <div class="tracker">
     <div class="t">THE THIRD WARNING</div>
-    <div class="s">Set the anchor at the thief's feet</div>
+    <div class="s">Be present</div>
     <div class="g">Varn · [T] next · [J] log</div>
   </div>
   <div class="arrow">➤</div>
@@ -95,7 +95,7 @@
     <div class="head">
       <h1>ASKED OF YOU</h1>
       <div class="tab on" data-tab="asked">1 Asked</div>
-      <div class="tab" data-tab="done">2 Done</div>
+      <div class="tab" data-tab="done">2 Standing</div>
       <div class="tab" data-tab="unasked">3 Unasked</div>
       <div class="esc">[Esc]</div>
     </div>
@@ -109,85 +109,75 @@
 
 <script>
 const givers = {
-  varn:   { name: "VARN · The Chainkeeper", c: "var(--bound)",  glyph: "⛓", reach: 3 },
-  seris:  { name: "SERIS · The Ember",      c: "var(--pyre)",   glyph: "♨", reach: 1 },
-  mira:   { name: "MIRA · The Veil",        c: "var(--veil)",   glyph: "◐", reach: 2 },
-  kael:   { name: "KAEL · The Root",        c: "var(--canopy)", glyph: "❦", reach: 0 },
+  varn:   { name: "VARN · The Chainkeeper", c: "var(--bound)",  glyph: "⛓", handed: ["a link of the first chain", "three accounts"], seen: true },
   soldier:{ name: "THE FORGOTTEN SOLDIER",  c: "var(--none)",   glyph: "☗" },
+  scav:   { name: "THE SCAVENGER",          c: "var(--none)",   glyph: "◈" },
   shade:  { name: "THE WEEPING SHADE",      c: "var(--none)",   glyph: "…" },
+  scholar:{ name: "THE MAD SCHOLAR",        c: "var(--none)",   glyph: "✎" },
   none:   { name: "NO ONE",                 c: "var(--none)",   glyph: "·" },
 };
 const quests = [
   { tab: "asked", g: "varn", title: "The Third Warning", where: "Catacomb · Floor 4",
-    ask: "“Set the anchor where he can see it. He was warned three times. The suffering you see is one man's consequence. I'm asking you to look at what the cost bought.”",
-    obj: [["Be present for the sentence", "done"], ["Set the anchor at the thief's feet", "cur"], ["Return to Varn", ""]],
-    terms: [["Do not pay his debt for him.", ""]],
-    recv: ["Warden's Link", "40 gold"], take: ["Varn  +2 Reach"],
-    rec: ["Floor 4. You watched the chain go on.", "Floor 4. The Scavenger did not look at you."] },
-  { tab: "asked", g: "varn", title: "Someone Better", where: "Any floor · after his third defeat",
-    ask: "“Perhaps order requires someone better than me. Carry it to them.”",
-    obj: [["Take the chain", "done"], ["Carry it to whoever should hold it", "cur"]],
-    terms: [["He did not say who.", ""]],
-    recv: ["—"], take: ["Whoever you hand it to", "If you keep it:  You"],
-    rec: ["Floor 2. He put it in your hands and did not watch you leave."] },
-  { tab: "asked", g: "seris", title: "Look, and Come Back", where: "Gehenna · Floor 3", isNew: true,
-    ask: "“Don't burn anything. Don't try to help. Just look and come back.”",
-    obj: [["Find the place where the heat is wrong", "cur"], ["Walk its length", ""], ["Return to Seris", ""]],
-    terms: [["Burn nothing.", ""], ["Harm nothing in the pocket.", ""]],
-    recv: ["Keeper's Coal", "Lore: Cities Built to Burn"], take: ["Seris  +1 Reach"],
-    rec: [] },
-  { tab: "asked", g: "soldier", title: "Relief", where: "Catacomb · Floor 4",
+    ask: "“The suffering you see is one man's consequence for choices he made freely, three times, after three warnings. You're looking at the cost. I'm asking you to look at what the cost bought.”",
+    obj: [["Be present", "cur"]],
+    handed: ["—"], carried: ["—"],
+    rec: ["Floor 4. The Scavenger took a preservation-shard. It was the third time.", "Floor 4. The chain was made from the link you carried."] },
+  { tab: "asked", g: "soldier", title: "Relief", where: "Catacomb · Floor 4", isNew: true,
     ask: "“I have not been relieved.”",
     obj: [["Stand the post", "cur"]],
-    terms: [],
-    recv: ["Passage", "Lore: the offices of The Bound"], take: ["Nothing. He asked for nothing else."],
+    handed: ["—"], carried: ["—"],
     rec: [] },
-  { tab: "done", g: "varn", title: "Testimony", where: "Catacomb · Floor 3", stamp: "AS ASKED",
-    ask: "“Gather. Do not act. Bring me what they say, in the words they say it.”",
+  { tab: "asked", g: "scav", title: "Be Specific", where: "Any floor · second portion",
+    ask: "“That's useful to you. What's it worth to you? Be specific — I don't do favors and I don't take compliments.”",
+    obj: [["Give him something you are carrying", "cur"]],
+    handed: ["First portion: a ring you were wearing"], carried: ["How The Endless ended, part one of five"],
+    rec: ["Floor 2. He counted it twice."] },
+  { tab: "done", g: "varn", title: "The Third Warning", where: "Catacomb · Floor 4 · two runs ago", mark: "as asked", changed: true,
+    ask: "“The suffering you see is one man's consequence for choices he made freely, three times, after three warnings. You're looking at the cost. I'm asking you to look at what the cost bought.”",
+    obj: [["Be present", "done"]],
+    handed: ["—"], carried: ["—"],
+    rec: ["Floor 4. The Scavenger took a preservation-shard. It was the third time.", "Floor 4. The chain was made from the link you carried.", "Floor 4. You watched the chain go on.", "Floor 7. Varn fell.", "Sentence: one cycle. To be lifted by: Varn."],
+    after: ["This run, floor 3. He is still inside the radius. He reached for you as you passed."] },
+  { tab: "done", g: "varn", title: "What You Made", where: "Floor 6 · two runs ago", mark: "",
+    ask: "",
+    obj: [],
+    handed: ["A link of the first chain", "Three accounts, in the words they were given", "Your presence at a sentence"], carried: ["—"],
+    rec: ["Floor 6. He did not ask."] },
+  { tab: "done", g: "varn", title: "Testimony", where: "Catacomb · Floor 3 · two runs ago", mark: "as asked",
+    ask: "(He asked you to gather what three souls said, and not to act.)",
     obj: [["Hear the first account", "done"], ["Hear the second account", "done"], ["Hear the third account", "done"], ["Report to Varn", "done"]],
-    terms: [["Do not warn them.", ""]],
-    recv: ["Order Within (passive)"], take: ["Varn  +2 Reach"],
-    rec: ["Floor 3. Three accounts. You gave him all three.", "Floor 3. He spoke to them alone. They signed."] },
-  { tab: "done", g: "mira", title: "A Small Adjustment", where: "Mirror Halls · Floor 5", stamp: "OTHERWISE", edit: true,
-    ask: "“Does it matter? You made the right choice. The outcome is what it is. Does the method change what happened?”",
-    obj: [["Learn what was changed", "done"], ["Answer her", "done"]],
-    terms: [],
-    recv: ["The true entry"], take: ["Mira  +1 Reach"],
-    rec: ["Floor 5. A soul who has known her longer told you.", "Floor 5. You went back to the east hall. She had judged it correctly.", "Floor 5. You said yes, it matters. She noted it."] },
-  { tab: "done", g: "seris", title: "You Have Dressed It Differently", where: "Between floors", stamp: "AS ASKED",
-    ask: "“Tell him: you are doing what I am doing. You have dressed it differently.”",
-    obj: [["Say it to Varn", "done"]],
-    terms: [],
-    recv: ["Nothing"], take: ["Nothing"],
-    rec: ["Floor 4. He did not respond."] },
-  { tab: "done", g: "shade", title: "A door, painted green", where: "Crypt · Floor 2", stamp: "LEFT UNDONE",
+    handed: ["Three accounts"], carried: ["—"],
+    rec: ["Floor 3. Three accounts. You gave him all three.", "Floor 3. He spoke to them alone. They signed.", "Floor 7. Varn fell."],
+    after: ["Last run, floor 2. The signer stands at his door. The terms are being kept."] },
+  { tab: "done", g: "varn", title: "A Link of the First Chain", where: "Catacomb · Floor 1 · two runs ago", mark: "as asked",
+    ask: "“I don't trade. I witness. Help me and I will witness your worth.”",
+    obj: [["Go down to the vault", "done"], ["Bring him the link", "done"]],
+    handed: ["A link of the first chain"], carried: ["—"],
+    rec: ["Floor 1. You carried it up. It was warm from use."] },
+  { tab: "done", g: "shade", title: "A door, painted green", where: "Crypt · Floor 2 · last run", mark: "otherwise",
     ask: "(She makes a sound that is almost language and is not.)",
     obj: [["Stay", "done"], ["Stay", "done"], ["Stay", ""]],
-    terms: [["Do nothing near her.", "broken"]],
-    recv: ["Two fragments of a life in The Veil"], take: ["Nothing"],
-    rec: ["Floor 2. Something surfaced. A door, painted green.", "Floor 2. You drew a weapon. It sank."] },
+    handed: ["—"], carried: ["Two pieces of a life in The Veil"],
+    rec: ["Floor 2. Something surfaced. A door, painted green.", "Floor 2. You drew a weapon. It sank."],
+    after: ["This run, floor 2. She did not know the door."] },
+  { tab: "done", g: "scholar", title: "The Eighteenth Paper", where: "Gallery · Floor 5 · last run", mark: "as asked",
+    ask: "(He said he could not vouch for any of it, once, and went on.)",
+    obj: [["Listen to the end", "done"]],
+    handed: ["—"], carried: ["Four accounts"],
+    rec: ["He said this place was sealed, to keep something from spreading.", "He said there was a war over the chains.", "He said a stair on that floor went down to a vault in the east.  You saw this.", "He said someone returned seven times before you, and not an eighth."] },
   { tab: "unasked", g: "none", title: "Go Back Before the Floor Forgets You", where: "Floor 1",
     ask: "(Scratched low on a wall, in a hand that is not yours.)",
     obj: [["You went back", "done"]],
-    terms: [],
-    recv: ["What someone left for whoever came after"], take: ["No one"],
+    handed: ["—"], carried: ["What someone left for whoever came after"],
     rec: ["Floor 1. It was still there."] },
-  { tab: "unasked", g: "none", title: "Assessed", where: "Floor 6",
-    ask: "",
-    obj: [],
-    terms: [],
-    recv: ["—"], take: ["—"],
-    rec: ["Floor 6. You were assessed."] },
 ];
 
 let tab = "asked", sel = quests[0];
 const $ = id => document.getElementById(id);
 
 function pips(g) {
-  if (g.reach === undefined) return "";
-  let s = '<div class="pips">Reach ';
-  for (let i = 0; i < 6; i++) s += `<span class="pip${i < g.reach ? " f" : ""}"></span>`;
-  return s + '<span class="throne">♛</span></div>';
+  if (!g.handed) return "";
+  return '<div class="pips">' + g.handed.map(h => `<span class="pip f"></span>${h} &nbsp;`).join("") + (g.seen ? '<span class="throne">♛</span>' : "") + '</div>';
 }
 function draw() {
   const shown = quests.filter(q => q.tab === tab);
@@ -196,21 +186,19 @@ function draw() {
   for (const q of shown) {
     const g = givers[q.g];
     if (q.g !== last) { html += `<div class="giver" style="--c:${g.c}"><div class="n">${g.name}</div>${pips(g)}</div>`; last = q.g; }
-    html += `<div class="q${q === sel ? " sel" : ""}${q.isNew ? " new" : ""}" data-i="${quests.indexOf(q)}"><span>${q.title}</span><small>${q.isNew ? "new" : ""}</small></div>`;
+    html += `<div class="q${q === sel ? " sel" : ""}${q.isNew ? " new" : ""}" data-i="${quests.indexOf(q)}"><span>${q.title}</span><small>${q.isNew ? "new" : q.changed ? "changed" : (q.mark || "")}</small></div>`;
   }
   $("list").innerHTML = html || '<div class="empty">Nothing.</div>';
   const q = sel; if (!q) { $("detail").innerHTML = ""; return; }
   const g = givers[q.g];
   const mark = s => s === "done" ? "✓" : s === "cur" ? "▸" : "·";
   let d = `<div style="--c:${g.c}">`;
-  if (q.stamp) d += `<div class="stamp">${q.stamp}</div>`;
   d += `<div class="top"><div class="port">${g.glyph}</div><div><div class="title">${q.title.toUpperCase()}</div><div class="where">${g.name.replace(" · ", ", ")} · ${q.where}</div></div></div>`;
   if (q.ask) d += `<div class="ask">${q.ask}</div>`;
   if (q.obj.length) d += "<h2>ASKED OF YOU</h2>" + q.obj.map(o => `<div class="obj ${o[1]}"><i>${mark(o[1])}</i>${o[0]}</div>`).join("");
-  if (q.edit) d += `<h2>THE ENTRY SHE CHANGED</h2><div class="edit"><div class="obj"><i>·</i><del>The east hall has collapsed. Go around.</del><ins>The east hall is open. Something is waiting in it.</ins></div></div>`;
-  if (q.terms.length) d += "<h2>TERMS</h2>" + q.terms.map(t => `<div class="term ${t[1]}">${t[0]}</div>`).join("");
-  d += `<div class="pay"><div><h2>YOU RECEIVE</h2>${q.recv.map(r => `<div>${r}</div>`).join("")}</div><div><h2>THEY TAKE</h2>${q.take.map(r => `<div class="take">${r}</div>`).join("")}</div></div>`;
+  d += `<div class="pay"><div><h2>HANDED OVER</h2>${q.handed.map(r => `<div class="take">${r}</div>`).join("")}</div><div><h2>CARRIED</h2>${q.carried.map(r => `<div>${r}</div>`).join("")}</div></div>`;
   if (q.rec.length) d += "<h2>RECORD</h2><div class='rec'>" + q.rec.map(r => `<div>${r}</div>`).join("") + "</div>";
+  if (q.after) d += "<h2>SINCE</h2><div class='rec' style='color:var(--ink)'>" + q.after.map(r => `<div>${r}</div>`).join("") + "</div>";
   $("detail").innerHTML = d + "</div>";
 }
 document.addEventListener("click", e => {

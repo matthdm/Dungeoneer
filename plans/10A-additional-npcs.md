@@ -9,6 +9,8 @@ last-touched: 2026-04-30
 
 # Plan: Phase 10A — Additional Major NPCs (Seris, Mira, Kael)
 
+> **Canon note (2026-12-05, from `QS1-quest-system.md`, awaiting Matthew's approval):** the quest frame for Seris, Mira and Kael (five beats, no meter) and an outline row for each are in QS1. Their quests are the Phase 0–3 beats and the three defeats in `design-docs/lore/characters/`.
+
 ## Goal
 
 Implement the three remaining major NPCs — Seris the Ember, Mira the Veil, and Kael the Root — each with a full 4-phase dialogue arc, a unique 3-phase boss form, and a distinct philosophical theme. These NPCs follow the same infrastructure built in Phase 5 (NPCPhaseTracker, trust system, BossSelectionEngine), requiring only data and content, not new engine code.

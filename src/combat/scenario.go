@@ -42,6 +42,14 @@ type Scenario struct {
 	// RampSec raises the enemy floor by one every RampSec seconds, so enemies
 	// get tougher the longer the fight goes on. 0 keeps the floor fixed.
 	RampSec float64 `json:"ramp_sec,omitempty"`
+	// Mode picks the model. "run" plays whole floors built from the game's
+	// encounter data, starting at floor 1 and level 1, and Floor is the floor
+	// the build must clear (see sim_floor.go). "stream" or empty is the
+	// original endless stream of generic enemies at Floor's strength.
+	Mode string `json:"mode,omitempty"`
+	// DodgePct is the share of enemy attacks the player avoids by moving, in
+	// run mode. 0 is a player who never dodges, like the playtest bot.
+	DodgePct int `json:"dodge_pct,omitempty"`
 }
 
 // BaseStats mirrors entities.BaseStats but is defined here for engine independence.
@@ -85,6 +93,12 @@ func (s Scenario) Validate() error {
 	}
 	if s.Class != "knight" && s.Class != "mage" {
 		bad("class %q is not \"knight\" or \"mage\"", s.Class)
+	}
+	if s.Mode != "" && s.Mode != ModeStream && s.Mode != ModeRun {
+		bad("mode %q is not %q or %q", s.Mode, ModeRun, ModeStream)
+	}
+	if s.DodgePct < 0 || s.DodgePct > 100 {
+		bad("dodge_pct %d must be between 0 and 100", s.DodgePct)
 	}
 	if s.Floor < 1 {
 		bad("floor %d must be at least 1", s.Floor)

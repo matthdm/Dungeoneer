@@ -8,11 +8,10 @@ import (
 
 	"dungeoneer/constants"
 	"dungeoneer/items"
+	"dungeoneer/ui/skin"
+
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
-	"github.com/hajimehoshi/ebiten/v2/text"
 	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/basicfont"
 )
 
 // StatusEffectDisplay is the display model for one active effect.
@@ -34,8 +33,8 @@ type SkillSlot struct {
 	Locked      bool // true if sealed/chained
 
 	// Casino-style engagement animation timers (all count down to 0).
-	FlashTimer  float64 // activation glow (starts at 0.35 on skill fire)
-	ReadyFlash  float64 // gold ready-pulse (starts at 0.5 when cd expires)
+	FlashTimer float64 // activation glow (starts at 0.35 on skill fire)
+	ReadyFlash float64 // gold ready-pulse (starts at 0.5 when cd expires)
 
 	// Active buff duration bar (shadow, root, taunt, burn).
 	DurationTimer float64
@@ -45,18 +44,22 @@ type SkillSlot struct {
 
 // HUD renders a bottom-screen interface similar to classic action RPGs.
 type HUD struct {
-	HealthPercent  float64
-	ManaPercent    float64
-	PlayerMana     int
-	DashCharges    int
-	DashCooldown   float64
-	DashEnabled    bool // true if player has dash ability
-	GrappleEnabled bool // true if player has grapple ability
-	ExpCurrent     int
-	ExpNeeded      int
-	Gold           int
-	SkillSlots     [6]SkillSlot
-	ActiveSkill    int
+	HealthPercent float64
+	ManaPercent   float64
+	PlayerMana    int
+	// Current and maximum life and mana, shown as numbers over the orbs.
+	// Zero maximums hide the numbers.
+	Health, HealthMax int
+	ManaMax           int
+	DashCharges       int
+	DashCooldown      float64
+	DashEnabled       bool // true if player has dash ability
+	GrappleEnabled    bool // true if player has grapple ability
+	ExpCurrent        int
+	ExpNeeded         int
+	Gold              int
+	SkillSlots        [6]SkillSlot
+	ActiveSkill       int
 
 	// Kill streak counter and pulse animation.
 	KillStreak  int
@@ -70,8 +73,13 @@ type HUD struct {
 	HUDBackground *ebiten.Image
 
 	orbSize    int
-	orbFill    *ebiten.Image
+	orbs       *orbArt       // pre-rendered orb layers, built on first draw
 	whitePixel *ebiten.Image // 1×1 white; reused for DrawTriangles fills
+	animT      float64       // seconds, drives the low-life pulse
+
+	// Scratch buffers so drawing an orb does not allocate.
+	orbV [4]ebiten.Vertex
+	orbI [6]uint16
 
 	// 9D fields
 	Minimap       *Minimap
@@ -93,8 +101,6 @@ func New() *HUD {
 }
 
 func (h *HUD) initOrbResources() {
-	h.orbFill = ebiten.NewImage(h.orbSize, h.orbSize)
-	h.orbFill.Fill(color.Transparent)
 	if h.whitePixel == nil {
 		h.whitePixel = ebiten.NewImage(1, 1)
 		h.whitePixel.Fill(color.White)
@@ -117,6 +123,7 @@ func (h *HUD) SyncSkillCooldown(i int, cd float64) {
 // TickAnimations decrements animation-only timers (flash, pulse, streak).
 // Call this from the game Update loop — NOT from Draw.
 func (h *HUD) TickAnimations(dt float64) {
+	h.animT += dt
 	for i := range h.SkillSlots {
 		if h.SkillSlots[i].FlashTimer > 0 {
 			h.SkillSlots[i].FlashTimer -= dt
@@ -160,10 +167,18 @@ func (h *HUD) Update(dt float64) {
 	}
 }
 
+// Layout of the bottom bar.
+const (
+	hudMargin  = 14
+	hudSlot    = 64
+	hudSlotGap = 8
+	hudBeltPad = 12
+)
+
 // Draw renders the HUD anchored to the bottom of the screen.
 func (h *HUD) Draw(screen *ebiten.Image, w, hgt int) {
-	if h.orbFill == nil || h.orbFill.Bounds().Dx() != h.orbSize {
-		h.initOrbResources()
+	if h.orbs == nil || h.orbs.size != h.orbSize {
+		h.orbs = newOrbArt(h.orbSize)
 	}
 
 	if h.HUDBackground != nil {
@@ -173,10 +188,16 @@ func (h *HUD) Draw(screen *ebiten.Image, w, hgt int) {
 		screen.DrawImage(h.HUDBackground, op)
 	}
 
-	margin := 10
-	y := hgt - h.orbSize - margin
-	drawOrb(screen, margin, y, h.orbSize, h.HealthPercent, color.RGBA{200, 0, 0, 255}, h.OrbFrame, h.orbFill)
-	drawOrb(screen, w-h.orbSize-margin, y, h.orbSize, h.ManaPercent, color.RGBA{0, 0, 200, 255}, h.OrbFrame, h.orbFill)
+	y := hgt - h.orbSize - hudMargin
+	lifeX, manaX := hudMargin, w-h.orbSize-hudMargin
+	h.drawOrb(screen, lifeX, y, h.HealthPercent, h.orbs.life, h.HealthPercent < 0.3 && h.HealthPercent > 0)
+	h.drawOrb(screen, manaX, y, h.ManaPercent, h.orbs.mana, false)
+	if h.HealthMax > 0 {
+		skin.TextCentered(screen, fmt.Sprintf("%d / %d", h.Health, h.HealthMax), skin.Small, lifeX+h.orbSize/2, y-20, skin.Parchment)
+	}
+	if h.ManaMax > 0 {
+		skin.TextCentered(screen, fmt.Sprintf("%d / %d", h.PlayerMana, h.ManaMax), skin.Small, manaX+h.orbSize/2, y-20, skin.Parchment)
+	}
 
 	h.drawGold(screen, w, hgt)
 	h.drawSkillBar(screen, w, hgt)
@@ -187,66 +208,71 @@ func (h *HUD) Draw(screen *ebiten.Image, w, hgt int) {
 		if biome == "" {
 			biome = "Dungeon"
 		}
-		indicator := fmt.Sprintf("Floor %d / %d — %s", h.CurrentFloor, h.TotalFloors, biome)
-		ebitenutil.DebugPrintAt(screen, indicator, 10, 22)
+		floor := fmt.Sprintf("Floor %d / %d", h.CurrentFloor, h.TotalFloors)
+		skin.Text(screen, floor, skin.Label, 14, 22, skin.Gold)
+		skin.Text(screen, biome, skin.Small, 14+skin.Width(floor, skin.Label)+10, 25, skin.Dim)
 	}
 
-	// Status effect icons — larger, readable row below floor indicator.
+	// Status effects: a row of chips under the floor indicator.
 	if len(h.StatusEffects) > 0 {
-		const iconW, iconH = 36, 16
-		ex := 10
-		ey := 38
+		ex, ey := 14, 46
 		for _, eff := range h.StatusEffects {
-			// Tinted background panel.
-			vector.DrawFilledRect(screen, float32(ex), float32(ey), float32(iconW), float32(iconH),
-				color.RGBA{eff.Color.R / 4, eff.Color.G / 4, eff.Color.B / 4, 200}, false)
-			vector.StrokeRect(screen, float32(ex), float32(ey), float32(iconW), float32(iconH),
-				1, color.RGBA{eff.Color.R, eff.Color.G, eff.Color.B, 220}, false)
-			// Abbreviation + duration.
 			label := eff.TypeChar
 			if eff.Duration > 0 {
-				label = fmt.Sprintf("%s%.1f", eff.TypeChar, eff.Duration)
+				label = fmt.Sprintf("%s %.1f", eff.TypeChar, eff.Duration)
 			}
-			ebitenutil.DebugPrintAt(screen, label, ex+3, ey+2)
-			ex += iconW + 4
+			cw := skin.Width(label, skin.Small) + 14
+			clr := color.NRGBA{eff.Color.R, eff.Color.G, eff.Color.B, 255}
+			skin.PanelLite(screen, image.Rect(ex, ey, ex+cw, ey+20), clr)
+			skin.Text(screen, label, skin.Small, ex+7, ey+3, skin.Mix(clr, skin.Parchment, 0.5))
+			ex += cw + 6
 		}
 	}
 }
 
 func (h *HUD) drawSkillBar(screen *ebiten.Image, w, hgt int) {
-	slot := 64
-	pad := 6
+	slot := hudSlot
+	pad := hudSlotGap
 	barW := slot*6 + pad*5
 	x := (w - barW) / 2
-	y := hgt - slot - 20
+	y := hgt - slot - hudMargin - hudBeltPad
+
+	// The belt the sockets sit in.
+	belt := image.Rect(x-hudBeltPad, y-hudBeltPad, x+barW+hudBeltPad, y+slot+hudBeltPad)
+	skin.Panel(screen, belt)
 
 	for i := 0; i < 6; i++ {
 		sx := x + i*(slot+pad)
 		s := h.SkillSlots[i]
+		socket := image.Rect(sx-2, y-2, sx+slot+2, y+slot+2)
+		keyLabel := string(rune('1' + i))
 
 		if !s.Active {
-			vector.DrawFilledRect(screen, float32(sx), float32(y), float32(slot), float32(slot), color.RGBA{18, 18, 18, 160}, false)
-			vector.StrokeRect(screen, float32(sx), float32(y), float32(slot), float32(slot), 2, color.RGBA{70, 70, 70, 180}, false)
-			text.Draw(screen, fmt.Sprintf("%d", i+1), basicfont.Face7x13, sx+slot/2-4, y+slot+12, color.RGBA{70, 70, 70, 180})
+			skin.Slot(screen, socket, skin.Alpha(skin.GoldDim, 0.5), false)
+			skin.Text(screen, keyLabel, skin.Small, sx+4, y+2, skin.Faint)
 			continue
 		}
 
-		// Dark background so icon reads clearly.
-		vector.DrawFilledRect(screen, float32(sx), float32(y), float32(slot), float32(slot), color.RGBA{18, 18, 18, 200}, false)
+		rim := skin.Bronze
+		switch {
+		case i == h.ActiveSkill:
+			rim = skin.GoldBright
+		case s.Cooldown > 0:
+			rim = skin.GoldDim
+		}
+		skin.Slot(screen, socket, rim, false)
 
 		// Icon.
 		if ic := s.Icon; ic != nil {
-			iw, ih := ic.Size()
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Scale(float64(slot)/float64(iw), float64(slot)/float64(ih))
-			op.GeoM.Translate(float64(sx), float64(y))
+			var cs ebiten.ColorScale
 			if !s.Enabled {
-				op.ColorScale.Scale(0.4, 0.4, 0.4, 1)
+				// Not enough mana: drained of colour toward blue.
+				cs.Scale(0.32, 0.36, 0.55, 1)
 			}
 			if s.Locked {
-				op.ColorScale.Scale(0.3, 0.3, 0.3, 1)
+				cs.Scale(0.3, 0.3, 0.3, 1)
 			}
-			screen.DrawImage(ic, op)
+			skin.IconTinted(screen, ic, image.Rect(sx, y, sx+slot, y+slot).Inset(6), cs)
 		}
 
 		// Radial clock-sweep cooldown overlay.
@@ -256,11 +282,7 @@ func (h *HUD) drawSkillBar(screen *ebiten.Image, w, hgt int) {
 				frac = 1
 			}
 			h.drawCooldownSweep(screen, sx, y, slot, frac)
-			// Countdown text centred on the icon.
-			cdTxt := fmt.Sprintf("%.1f", s.Cooldown)
-			bnd := text.BoundString(basicfont.Face7x13, cdTxt)
-			tx := sx + (slot-bnd.Dx())/2
-			text.Draw(screen, cdTxt, basicfont.Face7x13, tx, y+slot/2+6, color.RGBA{255, 255, 255, 220})
+			skin.TextCentered(screen, fmt.Sprintf("%.1f", s.Cooldown), skin.Bold, sx+slot/2, y+slot/2-9, skin.Parchment)
 		}
 
 		// Near-miss throb: last 0.5 s → pulsing amber border (slot machine "almost").
@@ -269,77 +291,57 @@ func (h *HUD) drawSkillBar(screen *ebiten.Image, w, hgt int) {
 			pulse := 0.5 + 0.5*math.Sin(phase*math.Pi*10)
 			a8 := uint8(120 + int(135*pulse))
 			g8 := uint8(100 + int(120*float64(1-phase)))
-			vector.StrokeRect(screen,
-				float32(sx-1), float32(y-1), float32(slot+2), float32(slot+2),
-				3, color.RGBA{255, g8, 0, a8}, false)
+			skin.Outline(screen, socket, 2, color.NRGBA{255, g8, 0, a8})
 		}
 
 		// Ready-flash: gold burst for 0.5 s after skill comes off cooldown.
 		if s.ReadyFlash > 0 {
-			t := float32(s.ReadyFlash / 0.5)
-			vector.StrokeRect(screen,
-				float32(sx-2), float32(y-2), float32(slot+4), float32(slot+4),
-				3, color.RGBA{255, uint8(180 + 75*t), 0, uint8(180 + 75*t)}, false)
+			t := s.ReadyFlash / 0.5
+			skin.Outline(screen, socket.Inset(-2), 3, skin.Alpha(skin.GoldBright, 0.5+0.5*t))
+			skin.Fill(screen, image.Rect(sx, y, sx+slot, y+slot), skin.Alpha(skin.GoldBright, 0.25*t))
 		}
 
 		// Activation flash: warm gold overlay for 0.35 s after the skill fires.
 		if s.FlashTimer > 0 {
-			alpha := uint8(160 * (s.FlashTimer / 0.35))
-			vector.DrawFilledRect(screen, float32(sx), float32(y), float32(slot), float32(slot),
-				color.RGBA{255, 210, 50, alpha}, false)
+			skin.Fill(screen, image.Rect(sx, y, sx+slot, y+slot), color.NRGBA{255, 210, 50, uint8(160 * (s.FlashTimer / 0.35))})
 		}
 
 		// Duration bar: thin coloured strip at bottom of icon for active buffs.
 		if s.DurationTimer > 0 && s.MaxDuration > 0 {
-			frac := float32(s.DurationTimer / s.MaxDuration)
+			frac := s.DurationTimer / s.MaxDuration
 			if frac > 1 {
 				frac = 1
 			}
-			barH := float32(5)
-			barY := float32(y+slot) - barH
-			vector.DrawFilledRect(screen, float32(sx), barY, float32(slot), barH, color.RGBA{30, 30, 30, 200}, false)
-			vector.DrawFilledRect(screen, float32(sx), barY, float32(slot)*frac, barH,
-				color.RGBA{s.DurationColor.R, s.DurationColor.G, s.DurationColor.B, s.DurationColor.A}, false)
+			skin.Bar(screen, image.Rect(sx, y+slot-6, sx+slot, y+slot), frac, s.DurationColor)
 		}
 
 		// Locked: red diagonal cross.
 		if s.Locked {
-			vector.StrokeLine(screen, float32(sx), float32(y), float32(sx+slot), float32(y+slot), 3, color.RGBA{220, 40, 40, 220}, false)
-			vector.StrokeLine(screen, float32(sx+slot), float32(y), float32(sx), float32(y+slot), 3, color.RGBA{220, 40, 40, 220}, false)
-			vector.DrawFilledRect(screen, float32(sx), float32(y), float32(slot), float32(slot), color.RGBA{50, 0, 0, 120}, false)
+			skin.Fill(screen, image.Rect(sx, y, sx+slot, y+slot), color.NRGBA{50, 0, 0, 120})
+			vector.StrokeLine(screen, float32(sx+6), float32(y+6), float32(sx+slot-6), float32(y+slot-6), 3, color.RGBA{220, 40, 40, 220}, true)
+			vector.StrokeLine(screen, float32(sx+slot-6), float32(y+6), float32(sx+6), float32(y+slot-6), 3, color.RGBA{220, 40, 40, 220}, true)
 		}
 
-		// Slot border: warm gold when active, cool grey when on cooldown.
-		if i == h.ActiveSkill {
-			vector.StrokeRect(screen, float32(sx-2), float32(y-2), float32(slot+4), float32(slot+4), 2, color.RGBA{255, 220, 60, 255}, false)
-		} else if s.Cooldown > 0 {
-			vector.StrokeRect(screen, float32(sx), float32(y), float32(slot), float32(slot), 2, color.RGBA{80, 80, 80, 200}, false)
-		} else {
-			vector.StrokeRect(screen, float32(sx), float32(y), float32(slot), float32(slot), 2, color.RGBA{160, 140, 90, 220}, false)
-		}
-
-		// Key number.
-		text.Draw(screen, fmt.Sprintf("%d", i+1), basicfont.Face7x13, sx+slot/2-4, y+slot+12, color.White)
-
-		// Mana cost.
+		// Key, top left; mana cost, bottom right.
+		skin.Text(screen, keyLabel, skin.Small, sx+4, y+2, skin.GoldBright)
 		if s.ManaCost > 0 {
-			costClr := color.RGBA{100, 160, 255, 255}
+			costClr := skin.Mana
 			if !s.Enabled {
-				costClr = color.RGBA{255, 80, 80, 255}
+				costClr = skin.Bad
 			}
-			text.Draw(screen, fmt.Sprintf("%d", s.ManaCost), basicfont.Face7x13, sx+slot/2-4, y+slot+24, costClr)
+			skin.TextRight(screen, fmt.Sprintf("%d", s.ManaCost), skin.Small, sx+slot-4, y+slot-16, costClr)
 		}
 	}
 
-	// Kill streak counter above the skill bar.
-	if h.KillStreak > 0 {
-		h.drawKillStreak(screen, x, barW, y)
-	}
-
+	h.drawEXPBar(screen, belt)
+	above := belt.Min.Y - 12
 	if h.DashEnabled {
-		h.drawDashCharges(screen, x, barW, y)
+		h.drawDashCharges(screen, w/2, above-12)
+		above -= 26
 	}
-	h.drawEXPBar(screen, x, barW, y)
+	if h.KillStreak > 0 {
+		h.drawKillStreak(screen, w/2, above-20)
+	}
 }
 
 // drawCooldownSweep renders a GW2-style radial dark overlay over a skill icon.
@@ -354,7 +356,7 @@ func (h *HUD) drawCooldownSweep(screen *ebiten.Image, x, y, size int, frac float
 	}
 	cx := float32(x + size/2)
 	cy := float32(y + size/2)
-	r := float32(size)/2 + 1
+	r := float32(size) // large enough to reach the corners; clipped below
 
 	startAngle := float32(-math.Pi / 2) // 12 o'clock
 	endAngle := startAngle + float32(frac*2*math.Pi)
@@ -380,96 +382,82 @@ func (h *HUD) drawCooldownSweep(screen *ebiten.Image, x, y, size int, frac float
 	}
 	op := &ebiten.DrawTrianglesOptions{}
 	op.FillRule = ebiten.FillRuleNonZero
-	screen.DrawTriangles(vs, is, h.whitePixel, op)
+	// Clip the wedge to the icon so the sweep fills the square socket.
+	clip := screen.SubImage(image.Rect(x, y, x+size, y+size)).(*ebiten.Image)
+	clip.DrawTriangles(vs, is, h.whitePixel, op)
 }
 
 // drawKillStreak renders a kill-streak counter above the skill bar.
 // Color and scale escalate to reward sustained pressure (Vampire Survivors-style combo).
-func (h *HUD) drawKillStreak(screen *ebiten.Image, barX, barW, barY int) {
-	var clr color.RGBA
+func (h *HUD) drawKillStreak(screen *ebiten.Image, cx, y int) {
+	var clr color.NRGBA
 	switch {
 	case h.KillStreak >= 10:
-		clr = color.RGBA{255, 50, 50, 255}  // red: carnage tier
+		clr = color.NRGBA{255, 60, 50, 255} // red: carnage tier
 	case h.KillStreak >= 5:
-		clr = color.RGBA{255, 120, 0, 255}  // orange: rampage
+		clr = color.NRGBA{255, 130, 20, 255} // orange: rampage
 	case h.KillStreak >= 3:
-		clr = color.RGBA{255, 210, 0, 255}  // gold: on fire
+		clr = color.NRGBA{255, 214, 60, 255} // gold: on fire
 	default:
-		clr = color.RGBA{210, 210, 210, 255}
+		clr = skin.Parchment
 	}
 
-	// Glow background scales with streak tier.
-	label := fmt.Sprintf("x%d STREAK", h.KillStreak)
-	bnd := text.BoundString(basicfont.Face7x13, label)
-	tx := barX + (barW-bnd.Dx())/2
-	ty := barY - 28
-
+	label := fmt.Sprintf("x%d Streak", h.KillStreak)
+	tw := skin.Width(label, skin.Label)
 	if h.KillStreak >= 3 {
-		padX, padY := float32(6), float32(4)
-		vector.DrawFilledRect(screen,
-			float32(tx)-padX, float32(ty)-14-padY,
-			float32(bnd.Dx())+padX*2, float32(bnd.Dy())+padY*2+8,
-			color.RGBA{clr.R / 5, clr.G / 5, clr.B / 5, 180}, false)
-		vector.StrokeRect(screen,
-			float32(tx)-padX, float32(ty)-14-padY,
-			float32(bnd.Dx())+padX*2, float32(bnd.Dy())+padY*2+8,
-			1, color.RGBA{clr.R, clr.G, clr.B, 100}, false)
+		skin.PanelLite(screen, image.Rect(cx-tw/2-10, y-3, cx+tw/2+10, y+21), skin.Alpha(clr, 0.6))
 	}
-
-	// Pulse the alpha on new kill.
-	alpha := clr.A
+	// Flash toward white on a new kill.
 	if h.StreakPulse > 0 {
-		boost := uint8(55 * (h.StreakPulse / 0.3))
-		if int(alpha)+int(boost) > 255 {
-			alpha = 255
-		} else {
-			alpha += boost
-		}
+		clr = skin.Mix(clr, color.NRGBA{255, 255, 255, 255}, h.StreakPulse/0.3)
 	}
-	text.Draw(screen, label, basicfont.Face7x13, tx, ty, color.RGBA{clr.R, clr.G, clr.B, alpha})
+	skin.TextCentered(screen, label, skin.Label, cx, y, clr)
 }
 
-func (h *HUD) drawDashCharges(screen *ebiten.Image, barX, barW, barY int) {
-	size := 18
-	pad := 4
+// drawDashCharges draws one diamond per dash charge, centred on cx.
+func (h *HUD) drawDashCharges(screen *ebiten.Image, cx, y int) {
+	const pitch = 20
 	total := constants.MaxDashCharges
-	start := barX + barW/2 - ((size+pad)*total-pad)/2
-	y := barY - size - 6
-
+	start := cx - (total-1)*pitch/2
 	for i := 0; i < total; i++ {
-		dx := start + i*(size+pad)
-		vector.StrokeRect(screen, float32(dx), float32(y), float32(size), float32(size), 2, color.White, false)
+		px := float32(start + i*pitch)
+		skin.Diamond(screen, px, float32(y), 8, color.NRGBA{0, 0, 0, 220})
 		if i < h.DashCharges {
-			vector.DrawFilledRect(screen, float32(dx), float32(y), float32(size), float32(size), color.RGBA{140, 0, 230, 255}, false)
+			skin.Diamond(screen, px, float32(y), 6, color.NRGBA{176, 96, 255, 255})
+		} else {
+			skin.Diamond(screen, px, float32(y), 6, color.NRGBA{40, 30, 52, 255})
 		}
 	}
-
 	if h.DashCharges < total {
-		txt := fmt.Sprintf("\u231B %.1fs", h.DashCooldown)
-		b := text.BoundString(basicfont.Face7x13, txt)
-		tx := start + (size*total+pad*(total-1)-b.Dx())/2
-		text.Draw(screen, txt, basicfont.Face7x13, tx, y-4, color.White)
+		skin.Text(screen, fmt.Sprintf("%.1fs", h.DashCooldown), skin.Small, start+(total-1)*pitch+14, y-8, skin.Dim)
 	}
 }
 
-func (h *HUD) drawEXPBar(screen *ebiten.Image, barX, barW, barY int) {
+// drawEXPBar draws the experience bar along the top edge of the belt.
+func (h *HUD) drawEXPBar(screen *ebiten.Image, belt image.Rectangle) {
 	if h.ExpNeeded <= 0 {
 		return
 	}
-	dashSize := 18
-	y := barY - dashSize - 6 - 10
-	barH := 8
-	filled := int(float64(h.ExpCurrent) / float64(h.ExpNeeded) * float64(barW))
-	vector.DrawFilledRect(screen, float32(barX), float32(y), float32(barW), float32(barH), color.RGBA{80, 80, 80, 255}, false)
-	vector.DrawFilledRect(screen, float32(barX), float32(y), float32(filled), float32(barH), color.RGBA{0, 200, 0, 255}, false)
+	bar := image.Rect(belt.Min.X+10, belt.Min.Y-5, belt.Max.X-10, belt.Min.Y+3)
+	skin.Bar(screen, bar, float64(h.ExpCurrent)/float64(h.ExpNeeded), skin.Gold)
+	// Tenth marks.
+	for i := 1; i < 10; i++ {
+		tx := bar.Min.X + bar.Dx()*i/10
+		skin.Fill(screen, image.Rect(tx, bar.Min.Y+1, tx+1, bar.Max.Y-1), color.NRGBA{0, 0, 0, 150})
+	}
 }
 
 func (h *HUD) drawGold(screen *ebiten.Image, w, hgt int) {
-	margin := 10
-	orbX := w - h.orbSize - margin
-	y := hgt - h.orbSize - margin - 16
-	txt := fmt.Sprintf("G %d", h.Gold)
-	text.Draw(screen, txt, basicfont.Face7x13, orbX, y, color.RGBA{255, 215, 0, 255})
+	txt := fmt.Sprintf("%d", h.Gold)
+	tw := skin.Width(txt, skin.Bold)
+	// Left of the mana orb, on the floor line.
+	right := w - h.orbSize - hudMargin - 16
+	y := hgt - hudMargin - 22
+	skin.TextRight(screen, txt, skin.Bold, right, y, skin.GoldBright)
+	cx := float32(right - tw - 12)
+	skin.Circle(screen, cx, float32(y+10), 7, skin.BronzeDark)
+	skin.Circle(screen, cx, float32(y+9), 6, skin.Gold)
+	skin.Circle(screen, cx-2, float32(y+7), 2, skin.GoldBright)
 }
 
 // DrawSetBonusPanel renders an overlay panel listing active (and partial) set bonuses.
@@ -480,29 +468,27 @@ func (h *HUD) DrawSetBonusPanel(screen *ebiten.Image, sx, sy int) {
 		return
 	}
 	const (
-		lineH  = 16
-		padX   = 8
-		padY   = 6
-		panelW = 220
+		lineH  = 18
+		padX   = 10
+		padY   = 8
+		panelW = 240
 	)
 
 	panelH := padY*2 + lineH + len(h.ActiveSets)*lineH*2
-	vector.DrawFilledRect(screen, float32(sx), float32(sy), float32(panelW), float32(panelH), color.RGBA{10, 10, 20, 210}, false)
-	vector.StrokeRect(screen, float32(sx), float32(sy), float32(panelW), float32(panelH), 1, color.RGBA{180, 140, 60, 255}, false)
+	skin.PanelLite(screen, image.Rect(sx, sy, sx+panelW, sy+panelH), skin.Bronze)
 
 	cy := sy + padY
-	text.Draw(screen, "SET BONUSES", basicfont.Face7x13, sx+padX, cy+11, color.RGBA{255, 200, 80, 255})
+	skin.Text(screen, "Set Bonuses", skin.Label, sx+padX, cy-2, skin.Gold)
 	cy += lineH
 
 	for _, s := range h.ActiveSets {
 		pip := fmt.Sprintf("%s (%d/%d)", s.SetName, s.PiecesOwned, s.PiecesTotal)
-		pipClr := color.RGBA{180, 180, 180, 255}
+		pipClr := skin.Dim
 		var statusLine string
 		if s.Tier.PiecesRequired > 0 {
-			pip += " [ACTIVE]"
-			pipClr = color.RGBA{80, 220, 80, 255}
+			pipClr = skin.Good
 			if s.Tier.BonusAbility != "" {
-				statusLine = "  +" + s.Tier.BonusAbility
+				statusLine = "+" + s.Tier.BonusAbility
 			}
 		} else {
 			// Find the next tier requirement from the registry.
@@ -510,7 +496,7 @@ func (h *HUD) DrawSetBonusPanel(screen *ebiten.Image, sx, sy int) {
 				if set.ID == s.SetID {
 					for _, b := range set.Bonuses {
 						if s.PiecesOwned < b.PiecesRequired {
-							statusLine = fmt.Sprintf("  Need %d/%d pieces", b.PiecesRequired, s.PiecesTotal)
+							statusLine = fmt.Sprintf("Need %d/%d pieces", b.PiecesRequired, s.PiecesTotal)
 							break
 						}
 					}
@@ -518,37 +504,205 @@ func (h *HUD) DrawSetBonusPanel(screen *ebiten.Image, sx, sy int) {
 				}
 			}
 		}
-		text.Draw(screen, pip, basicfont.Face7x13, sx+padX, cy+11, pipClr)
+		skin.Text(screen, pip, skin.Body, sx+padX, cy, pipClr)
 		cy += lineH
 		if statusLine != "" {
-			ebitenutil.DebugPrintAt(screen, statusLine, sx+padX, cy)
+			skin.Text(screen, statusLine, skin.Small, sx+padX+10, cy, skin.Dim)
 		}
 		cy += lineH
 	}
 }
 
-func drawOrb(dst *ebiten.Image, x, y, size int, percent float64, clr color.Color, frame *ebiten.Image, buf *ebiten.Image) {
+// orbArt holds the layers an orb is built from. They are computed once, pixel
+// by pixel, so the sphere, its glass and its rim are smooth at any size.
+type orbArt struct {
+	size  int
+	rim   int           // width of the metal ring around the glass, in pixels
+	back  *ebiten.Image // the empty glass
+	life  *ebiten.Image // the liquid, a shaded sphere
+	mana  *ebiten.Image
+	glass *ebiten.Image // highlight and inner shadow over the liquid
+	ring  *ebiten.Image // the metal ring; (size+2*rim) square
+	glow  *ebiten.Image // soft red halo for low life; same size as ring
+}
+
+func newOrbArt(size int) *orbArt {
+	a := &orbArt{size: size, rim: 7}
+	r := float64(size) / 2
+
+	sphere := func(shade func(dx, dy, d, z float64) (cr, cg, cb, ca float64)) *ebiten.Image {
+		pix := make([]byte, size*size*4)
+		for y := 0; y < size; y++ {
+			for x := 0; x < size; x++ {
+				dx, dy := (float64(x)+0.5-r)/r, (float64(y)+0.5-r)/r
+				d := math.Hypot(dx, dy)
+				edge := (1 - d) * r // pixels inside the edge
+				if edge <= 0 {
+					continue
+				}
+				if edge > 1 {
+					edge = 1
+				}
+				z := math.Sqrt(math.Max(0, 1-d*d))
+				cr, cg, cb, ca := shade(dx, dy, d, z)
+				ca *= edge
+				i := (y*size + x) * 4
+				pix[i] = to8(cr * ca)
+				pix[i+1] = to8(cg * ca)
+				pix[i+2] = to8(cb * ca)
+				pix[i+3] = to8(ca)
+			}
+		}
+		img := ebiten.NewImage(size, size)
+		img.WritePixels(pix)
+		return img
+	}
+	liquid := func(base, bright [3]float64) *ebiten.Image {
+		return sphere(func(dx, dy, d, z float64) (float64, float64, float64, float64) {
+			// Dark at the rim, glowing toward the middle, lit from the top left.
+			body := 0.22 + 0.60*z
+			light := math.Max(0, -dx*0.45-dy*0.55+z*0.55)
+			light = light * light * 0.55
+			// A little depth: darker toward the bottom.
+			body *= 1 - 0.22*math.Max(0, dy)
+			return base[0]*body + bright[0]*light,
+				base[1]*body + bright[1]*light,
+				base[2]*body + bright[2]*light, 1
+		})
+	}
+	a.life = liquid([3]float64{0.80, 0.05, 0.04}, [3]float64{1.0, 0.45, 0.35})
+	a.mana = liquid([3]float64{0.08, 0.20, 0.86}, [3]float64{0.50, 0.70, 1.0})
+	a.back = sphere(func(dx, dy, d, z float64) (float64, float64, float64, float64) {
+		v := 0.03 + 0.05*z
+		return v * 1.1, v, v * 1.2, 0.93
+	})
+	a.glass = sphere(func(dx, dy, d, z float64) (float64, float64, float64, float64) {
+		// A soft highlight top left, a faint bounce bottom right, and a
+		// shadow hugging the rim.
+		hx, hy := dx+0.36, dy+0.44
+		spec := 0.62 * math.Exp(-(hx*hx*1.0+hy*hy*2.2)/0.050)
+		bx, by := dx-0.42, dy-0.50
+		spec += 0.10 * math.Exp(-(bx*bx+by*by)/0.060)
+		shadow := 0.0
+		if d > 0.72 {
+			t := (d - 0.72) / 0.28
+			shadow = t * t * 0.62
+		}
+		alpha := spec + shadow*(1-spec)
+		if alpha <= 0 {
+			return 0, 0, 0, 0
+		}
+		c := spec / alpha // white share of the result
+		return c, c, c * 0.98, alpha
+	})
+
+	// Ring and glow share a larger canvas.
+	full := size + 2*a.rim
+	fr := float64(full) / 2
+	ringPix := make([]byte, full*full*4)
+	glowPix := make([]byte, full*full*4)
+	inner, outer := r-0.5, r+float64(a.rim)-1
+	for y := 0; y < full; y++ {
+		for x := 0; x < full; x++ {
+			dx, dy := float64(x)+0.5-fr, float64(y)+0.5-fr
+			d := math.Hypot(dx, dy)
+			i := (y*full + x) * 4
+			// Ring.
+			if d > inner-1 && d < outer+1 {
+				cov := math.Min(1, d-(inner-1)) * math.Min(1, (outer+1)-d)
+				t := (d - inner) / (outer - inner) // 0 inside .. 1 outside
+				// Rounded profile: bright along the crest, dark at both edges.
+				crest := math.Sin(math.Max(0, math.Min(1, t)) * math.Pi)
+				// Lit from the top left.
+				lit := 0.5 + 0.5*(-dx-dy)/(math.Sqrt2*math.Max(d, 1))
+				v := 0.18 + 0.82*crest*(0.35+0.65*lit)
+				cr, cg, cb := 0.30+0.66*v, 0.21+0.56*v, 0.10+0.34*v
+				if crest < 0.25 {
+					k := crest / 0.25
+					cr, cg, cb = cr*k, cg*k, cb*k
+				}
+				ringPix[i] = to8(cr * cov)
+				ringPix[i+1] = to8(cg * cov)
+				ringPix[i+2] = to8(cb * cov)
+				ringPix[i+3] = to8(cov)
+			}
+			// Glow: strongest at the glass edge, fading inward and outward.
+			g := math.Exp(-math.Pow((d-r)/(float64(a.rim)*0.9), 2))
+			glowPix[i] = to8(g)
+			glowPix[i+1] = to8(g * 0.12)
+			glowPix[i+2] = to8(g * 0.08)
+			glowPix[i+3] = to8(g * 0.35) // mostly additive
+		}
+	}
+	a.ring = ebiten.NewImage(full, full)
+	a.ring.WritePixels(ringPix)
+	a.glow = ebiten.NewImage(full, full)
+	a.glow.WritePixels(glowPix)
+	return a
+}
+
+func to8(v float64) byte {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 255
+	}
+	return byte(v*255 + 0.5)
+}
+
+// drawOrb draws a glass orb at (x, y) filled to percent with the given liquid.
+func (h *HUD) drawOrb(dst *ebiten.Image, x, y int, percent float64, liquid *ebiten.Image, pulse bool) {
 	if percent < 0 {
 		percent = 0
 	}
 	if percent > 1 {
 		percent = 1
 	}
-	buf.Clear()
-	vector.DrawFilledCircle(buf, float32(size)/2, float32(size)/2, float32(size)/2, clr, true)
+	a := h.orbs
+	size := float32(a.size)
+	fx, fy := float32(x), float32(y)
 
-	sy := int(float64(size) * (1 - percent))
-	src := buf.SubImage(image.Rect(0, sy, size, size)).(*ebiten.Image)
+	var op ebiten.DrawImageOptions
+	op.GeoM.Translate(float64(x), float64(y))
+	dst.DrawImage(a.back, &op)
 
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(float64(x), float64(y+sy))
-	dst.DrawImage(src, op)
+	// The liquid: the lower part of the sphere, from the level down. Drawn as
+	// one textured quad so no sub-image is created each frame.
+	top := size * float32(1-percent)
+	if percent > 0 {
+		v := &h.orbV
+		v[0] = ebiten.Vertex{DstX: fx, DstY: fy + top, SrcX: 0, SrcY: top}
+		v[1] = ebiten.Vertex{DstX: fx + size, DstY: fy + top, SrcX: size, SrcY: top}
+		v[2] = ebiten.Vertex{DstX: fx + size, DstY: fy + size, SrcX: size, SrcY: size}
+		v[3] = ebiten.Vertex{DstX: fx, DstY: fy + size, SrcX: 0, SrcY: size}
+		for i := range v {
+			v[i].ColorR, v[i].ColorG, v[i].ColorB, v[i].ColorA = 1, 1, 1, 1
+		}
+		h.orbI = [6]uint16{0, 1, 2, 0, 2, 3}
+		dst.DrawTriangles(v[:], h.orbI[:], liquid, nil)
 
-	if frame != nil {
-		fw, fh := frame.Size()
-		op2 := &ebiten.DrawImageOptions{}
-		op2.GeoM.Scale(float64(size)/float64(fw), float64(size)/float64(fh))
-		op2.GeoM.Translate(float64(x), float64(y))
-		dst.DrawImage(frame, op2)
+		// The surface: a bright line across the chord at the level.
+		if percent < 0.985 {
+			r := size / 2
+			dy := top - r
+			if half := float32(math.Sqrt(float64(r*r - dy*dy))); half > 3 {
+				vector.StrokeLine(dst, fx+r-half+2, fy+top+0.5, fx+r+half-2, fy+top+0.5, 1.5, color.NRGBA{255, 255, 255, 70}, true)
+			}
+		}
+	}
+
+	dst.DrawImage(a.glass, &op)
+
+	var rop ebiten.DrawImageOptions
+	rop.GeoM.Translate(float64(x-a.rim), float64(y-a.rim))
+	dst.DrawImage(a.ring, &rop)
+
+	if pulse {
+		k := float32(0.45 + 0.55*math.Sin(h.animT*6))
+		if k > 0 {
+			rop.ColorScale.ScaleAlpha(k)
+			dst.DrawImage(a.glow, &rop)
+		}
 	}
 }

@@ -2,35 +2,24 @@ package ui
 
 import (
 	"dungeoneer/dialogue"
+	"dungeoneer/ui/skin"
+	"fmt"
 	"image"
 	"image/color"
+	"unicode/utf8"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/text"
-	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/basicfont"
 )
 
 // OnTypewriterTick is called once per newly revealed character during typewriter playback.
 // Wire this in the game layer to play a click SFX.
 var OnTypewriterTick func()
 
-var (
-	dialogueSpeakerColor  = color.RGBA{220, 180, 60, 255}  // gold
-	dialogueTextColor     = color.RGBA{220, 220, 220, 255} // light grey
-	dialogueResponseColor = color.RGBA{200, 200, 200, 255}
-	dialogueHoverColor    = color.RGBA{255, 220, 100, 255} // bright gold on hover
-	dialogueBGColor       = color.RGBA{12, 12, 18, 240}
-	dialogueBorderColor   = color.RGBA{150, 20, 15, 255}
-	dialogueOverlayColor  = color.RGBA{0, 0, 0, 80}
-)
-
 const (
 	dialoguePadX       = 20
 	dialoguePadY       = 14
-	dialogueLineH      = 18
-	dialoguePortraitSz = 128 // 64x64 sprite drawn at 2x
+	dialoguePortraitSz = 128 // portrait edge on screen
 	typewriterSpeed    = 1.5 // characters per tick at 60 fps
 )
 
@@ -161,98 +150,101 @@ func (dp *DialoguePanel) Draw(screen *ebiten.Image) {
 	if !dp.Active || dp.CurrentNode == nil {
 		return
 	}
+	mx, my := ebiten.CursorPosition()
 
-	sw := float32(dp.screenW)
-	sh := float32(dp.screenH)
+	// A light veil: the scene stays visible behind the conversation.
+	skin.Veil(screen, 0.18)
 
-	// Semi-transparent overlay
-	vector.DrawFilledRect(screen, 0, 0, sw, sh, dialogueOverlayColor, false)
-
-	// Panel dimensions: bottom-center, 80% width, 35% height
-	panelW := sw * 0.80
-	panelH := sh * 0.35
-	panelX := (sw - panelW) / 2
-	panelY := sh - panelH - 10
-
-	// Background + border
-	vector.DrawFilledRect(screen, panelX, panelY, panelW, panelH, dialogueBGColor, false)
-	vector.StrokeRect(screen, panelX, panelY, panelW, panelH, 3, dialogueBorderColor, false)
-
-	// Content area
-	contentX := int(panelX) + dialoguePadX
-	contentY := int(panelY) + dialoguePadY
-	contentW := int(panelW) - dialoguePadX*2
-
-	// Portrait (2x scale, top-left of panel)
-	portraitEndX := contentX
-	if dp.Portrait != nil {
-		pOp := &ebiten.DrawImageOptions{}
-		pOp.GeoM.Scale(2, 2)
-		pOp.GeoM.Translate(float64(contentX), float64(contentY))
-		screen.DrawImage(dp.Portrait, pOp)
-		portraitEndX = contentX + dialoguePortraitSz + dialoguePadX
+	// Bottom-centre, 80% of the width (capped), 35% of the height.
+	panelW := dp.screenW * 80 / 100
+	if panelW > 900 { // leaves the orbs and the gold count in view
+		panelW = 900
 	}
+	panelH := dp.screenH * 35 / 100
+	if panelH < 210 {
+		panelH = 210
+	}
+	panelX := (dp.screenW - panelW) / 2
+	panelY := dp.screenH - panelH - 14
+	skin.Panel(screen, image.Rect(panelX, panelY, panelX+panelW, panelY+panelH))
 
-	textX := portraitEndX
+	contentX := panelX + dialoguePadX
+	contentY := panelY + dialoguePadY + 4
+	contentW := panelW - dialoguePadX*2
+
+	// Portrait in a recessed frame, top-left of the panel.
+	textX := contentX
+	if dp.Portrait != nil {
+		frame := image.Rect(contentX, contentY, contentX+dialoguePortraitSz+8, contentY+dialoguePortraitSz+8)
+		skin.Inset(screen, frame)
+		skin.GradientV(screen, frame.Inset(1), color.NRGBA{60, 44, 30, 110}, color.NRGBA{10, 8, 10, 0})
+		b := dp.Portrait.Bounds()
+		scale := float64(dialoguePortraitSz) / float64(max(b.Dx(), b.Dy()))
+		var pOp ebiten.DrawImageOptions
+		pOp.GeoM.Scale(scale, scale)
+		pOp.GeoM.Translate(float64(contentX+4), float64(contentY+4))
+		screen.DrawImage(dp.Portrait, &pOp)
+		textX = frame.Max.X + dialoguePadX
+	}
 	textW := contentX + contentW - textX
 
-	// Speaker name
-	curY := contentY + 4
+	// Speaker name.
+	curY := contentY
 	if dp.CurrentNode.Speaker != "" {
-		DrawBigText(screen, dp.CurrentNode.Speaker, textX, curY, 2, dialogueSpeakerColor)
-		curY += 30
+		skin.Text(screen, dp.CurrentNode.Speaker, skin.Heading, textX, curY-4, skin.Gold)
+		curY += 24
+		skin.GradientH(screen, image.Rect(textX, curY, textX+textW, curY+1), skin.GoldDim, skin.Alpha(skin.GoldDim, 0))
+		curY += 8
 	}
 
-	// Dialogue text (typewriter)
+	// Dialogue text (typewriter). Wrap the whole line first so words do not
+	// jump between lines as they are revealed.
 	visibleLen := len(dp.CurrentNode.Text)
 	if !dp.TextDone {
-		visibleLen = int(dp.TextProgress)
-		if visibleLen > len(dp.CurrentNode.Text) {
-			visibleLen = len(dp.CurrentNode.Text)
+		visibleLen = min(int(dp.TextProgress), len(dp.CurrentNode.Text))
+	}
+	lineH := skin.LineHeight(skin.Body) + 2
+	for _, line := range skin.Wrap(dp.CurrentNode.Text, skin.Body, textW) {
+		if visibleLen <= 0 {
+			break
 		}
-	}
-	visibleText := dp.CurrentNode.Text[:visibleLen]
-
-	maxChars := textW / 7 // basicfont is 7px wide
-	if maxChars < 20 {
-		maxChars = 20
-	}
-	lines := WrapText(visibleText, maxChars)
-	for _, line := range lines {
-		text.Draw(screen, line, basicfont.Face7x13, textX, curY+13, dialogueTextColor)
-		curY += dialogueLineH
+		shown := line
+		if visibleLen < len(line) {
+			cut := visibleLen
+			for cut > 0 && !utf8.RuneStart(line[cut]) {
+				cut--
+			}
+			shown = line[:cut]
+		}
+		visibleLen -= len(line) + 1
+		skin.Text(screen, shown, skin.Body, textX, curY, skin.Parchment)
+		curY += lineH
 	}
 
 	// Responses (only when typewriter done)
 	dp.ResponseRects = dp.ResponseRects[:0]
 	if dp.TextDone && len(dp.Responses) > 0 {
-		curY += 8
+		curY += 10
+		rowH := skin.LineHeight(skin.Body) + 8
 		for i, resp := range dp.Responses {
-			prefix := "  "
-			clr := dialogueResponseColor
-			if i == dp.HoverIndex {
-				prefix = "> "
-				clr = dialogueHoverColor
+			row := image.Rect(textX-6, curY, textX+textW, curY+rowH)
+			clr := color.NRGBA{200, 190, 170, 255}
+			// Hover is tested here as well as in Update so the highlight
+			// never lags a frame behind the rectangles.
+			if i == dp.HoverIndex || image.Pt(mx, my).In(row) {
+				skin.SelectRow(screen, row)
+				clr = skin.GoldBright
 			}
-			display := prefix + resp.Text
-			rx := textX
-			ry := curY
-			text.Draw(screen, display, basicfont.Face7x13, rx, ry+13, clr)
-
-			rw := len(display) * 7
-			if rw < textW {
-				rw = textW // make the whole row clickable
-			}
-			dp.ResponseRects = append(dp.ResponseRects, image.Rect(rx, ry, rx+rw, ry+dialogueLineH))
-			curY += dialogueLineH + 2
+			skin.Text(screen, fmt.Sprintf("%d.", i+1), skin.Bold, textX+4, curY+4, skin.Gold)
+			skin.Text(screen, skin.Fit(resp.Text, skin.Body, textW-34), skin.Body, textX+26, curY+4, clr)
+			dp.ResponseRects = append(dp.ResponseRects, row)
+			curY += rowH + 2
 		}
 	}
 
 	// "Click to continue" hint when no responses and text done
 	if dp.TextDone && len(dp.Responses) == 0 {
-		curY += 8
-		hint := "[Click to continue]"
-		text.Draw(screen, hint, basicfont.Face7x13, textX, curY+13, color.RGBA{120, 120, 120, 200})
+		skin.TextRight(screen, "Click to continue", skin.Small, panelX+panelW-dialoguePadX, panelY+panelH-30, skin.Dim)
 	}
 }
 

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"dungeoneer/ui/skin"
 	"dungeoneer/entities"
 	"dungeoneer/items"
 	"fmt"
@@ -9,9 +10,7 @@ import (
 	"sort"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 const (
@@ -19,7 +18,7 @@ const (
 	ipRows       = 3
 	ipSpriteSize = 64
 	ipPadding    = 5
-	ipNameHeight = 12
+	ipNameHeight = 18
 )
 
 // ItemPalette is a page-based icon+name grid for spawning items.
@@ -48,16 +47,24 @@ func NewItemPalette(screenW, screenH int, player *entities.Player, hint func(str
 	return ip
 }
 
+// Layout of the palette window.
+const (
+	ipPad   = 20                           // window edge to content
+	ipNavH  = 28                           // the Prev / page / Next row
+	ipFootH = 34                           // the instructions line
+	ipCellW = ipSpriteSize + 4 + ipPadding // a socket and the gap after it
+	ipCellH = ipSpriteSize + 4 + ipNameHeight + ipPadding
+)
+
 func (ip *ItemPalette) computeRect(screenW, screenH int) image.Rectangle {
-	cellW := ipSpriteSize + ipPadding
-	cellH := ipSpriteSize + ipNameHeight + ipPadding
-	gridW := ipColumns*cellW - ipPadding
-	gridH := ipRows*cellH - ipPadding
-	menuW := gridW + 20           // 10px inner padding left+right
-	menuH := 20 + 30 + gridH + 14 // title + nav row + grid + bottom padding
-	mx := (screenW - menuW) / 2
-	my := (screenH - menuH) / 2
-	return image.Rect(mx, my, mx+menuW, my+menuH)
+	w := ipColumns*ipCellW - ipPadding + 2*ipPad
+	h := skin.TitleBarH + ipNavH + ipRows*ipCellH + ipFootH
+	return skin.Centered(screenW, screenH, w, h)
+}
+
+// gridOrigin is the top-left corner of the first item socket.
+func (ip *ItemPalette) gridOrigin() (x, y int) {
+	return ip.rect.Min.X + ipPad, ip.rect.Min.Y + skin.TitleBarH + ipNavH
 }
 
 func (ip *ItemPalette) refreshItemIDs() {
@@ -131,17 +138,14 @@ func (ip *ItemPalette) Update() {
 	}
 
 	// Grid click
-	gridX := ip.rect.Min.X + ipPadding
-	gridY := ip.rect.Min.Y + 20 + 30 // title height + nav bar height
+	gridX, gridY := ip.gridOrigin()
 	ox := x - gridX
 	oy := y - gridY
 	if ox < 0 || oy < 0 {
 		return
 	}
-	cellW := ipSpriteSize + ipPadding
-	cellH := ipSpriteSize + ipNameHeight + ipPadding
-	col := ox / cellW
-	row := oy / cellH
+	col := ox / ipCellW
+	row := oy / ipCellH
 	if col >= ipColumns || row >= ipRows {
 		return
 	}
@@ -162,58 +166,22 @@ func (ip *ItemPalette) Draw(screen *ebiten.Image) {
 	if !ip.visible {
 		return
 	}
-
-	DrawMenuOverlay(screen, DefaultOverlayColor)
-
+	skin.Veil(screen, 0.55)
 	r := ip.rect
-	vector.DrawFilledRect(screen,
-		float32(r.Min.X), float32(r.Min.Y),
-		float32(r.Dx()), float32(r.Dy()),
-		DefaultBackgroundColor, false)
-	vector.StrokeRect(screen,
-		float32(r.Min.X), float32(r.Min.Y),
-		float32(r.Dx()), float32(r.Dy()),
-		DefaultBorderThickness, DefaultBorderColor, false)
+	skin.PanelTitled(screen, r, "Spawn Item")
+	mx, my := ebiten.CursorPosition()
 
-	// Title
-	title := "SPAWN ITEM"
-	titleX := r.Min.X + (r.Dx()-len(title)*6)/2
-	ebitenutil.DebugPrintAt(screen, title, titleX, r.Min.Y+5)
+	// Pagination row.
+	navY := r.Min.Y + skin.TitleBarH - 2
+	const btnW, btnH = 64, 22
+	ip.prevButton = image.Rect(r.Min.X+ipPad, navY, r.Min.X+ipPad+btnW, navY+btnH)
+	ip.nextButton = image.Rect(r.Max.X-ipPad-btnW, navY, r.Max.X-ipPad, navY+btnH)
+	skin.Button(screen, ip.prevButton, "Prev", pointInRect(mx, my, ip.prevButton), ip.currentPage == 0)
+	skin.Button(screen, ip.nextButton, "Next", pointInRect(mx, my, ip.nextButton), ip.currentPage >= ip.maxPage())
+	skin.TextCentered(screen, fmt.Sprintf("Page %d of %d", ip.currentPage+1, ip.maxPage()+1), skin.Small,
+		(r.Min.X+r.Max.X)/2, navY+4, skin.Dim)
 
-	// Pagination nav bar
-	navY := r.Min.Y + 20
-	btnW, btnH := 50, 20
-	ip.prevButton = image.Rect(r.Min.X+ipPadding, navY, r.Min.X+ipPadding+btnW, navY+btnH)
-	ip.nextButton = image.Rect(r.Max.X-ipPadding-btnW, navY, r.Max.X-ipPadding, navY+btnH)
-
-	prevCol := color.RGBA{60, 60, 80, 200}
-	if ip.currentPage == 0 {
-		prevCol = color.RGBA{30, 30, 40, 150}
-	}
-	nextCol := color.RGBA{60, 60, 80, 200}
-	if ip.currentPage >= ip.maxPage() {
-		nextCol = color.RGBA{30, 30, 40, 150}
-	}
-
-	pb, nb := ip.prevButton, ip.nextButton
-	vector.DrawFilledRect(screen, float32(pb.Min.X), float32(pb.Min.Y), float32(pb.Dx()), float32(pb.Dy()), prevCol, false)
-	vector.DrawFilledRect(screen, float32(nb.Min.X), float32(nb.Min.Y), float32(nb.Dx()), float32(nb.Dy()), nextCol, false)
-	ebitenutil.DebugPrintAt(screen, "< Prev", pb.Min.X+4, pb.Min.Y+5)
-	ebitenutil.DebugPrintAt(screen, "Next >", nb.Min.X+4, nb.Min.Y+5)
-
-	pageStr := fmt.Sprintf("Page %d/%d", ip.currentPage+1, ip.maxPage()+1)
-	pageX := (pb.Max.X+nb.Min.X)/2 - len(pageStr)*3
-	ebitenutil.DebugPrintAt(screen, pageStr, pageX, navY+5)
-
-	// Grid — clipped to the grid region to prevent image spillage
-	gridX := r.Min.X + ipPadding
-	gridY := navY + btnH + ipPadding
-	cellW := ipSpriteSize + ipPadding
-	cellH := ipSpriteSize + ipNameHeight + ipPadding
-
-	clipRect := image.Rect(r.Min.X, gridY, r.Max.X, r.Max.Y-12)
-	clipTarget := screen.SubImage(clipRect).(*ebiten.Image)
-
+	gridX, gridY := ip.gridOrigin()
 	start := ip.currentPage * ip.itemsPerPage
 	end := start + ip.itemsPerPage
 	if end > len(ip.itemIDs) {
@@ -222,28 +190,20 @@ func (ip *ItemPalette) Draw(screen *ebiten.Image) {
 
 	for i := start; i < end; i++ {
 		indexOnPage := i - start
-		col := indexOnPage % ipColumns
-		row := indexOnPage / ipColumns
-		cx := gridX + col*cellW
-		cy := gridY + row*cellH
+		cx := gridX + (indexOnPage%ipColumns)*ipCellW
+		cy := gridY + (indexOnPage/ipColumns)*ipCellH
+		socket := image.Rect(cx, cy, cx+ipSpriteSize+4, cy+ipSpriteSize+4)
 
-		id := ip.itemIDs[i]
-		itm := items.Registry[id]
+		itm := items.Registry[ip.itemIDs[i]]
+		q := QualityColor(itm.Quality)
+		skin.Slot(screen, socket, color.NRGBA{q.R, q.G, q.B, 255}, pointInRect(mx, my, socket))
 		if itm.Icon != nil {
-			op := &ebiten.DrawImageOptions{}
-			op.GeoM.Translate(float64(cx), float64(cy))
-			clipTarget.DrawImage(itm.Icon, op)
+			skin.Icon(screen, itm.Icon, socket.Inset(4), 1)
 		}
-
-		// Truncate name to fit within the cell width
-		name := itm.Name
-		maxChars := ipSpriteSize / 6
-		if len(name) > maxChars {
-			name = name[:maxChars-1] + "."
-		}
-		ebitenutil.DebugPrintAt(screen, name, cx, cy+ipSpriteSize+1)
+		skin.Text(screen, skin.Fit(itm.Name, skin.Small, ipSpriteSize+4), skin.Small, cx, cy+ipSpriteSize+5, skin.Parchment)
 	}
 
-	// Instructions
-	ebitenutil.DebugPrintAt(screen, "Click to spawn | Outside to close", r.Min.X+ipPadding, r.Max.Y-11)
+	skin.RulePlain(screen, r.Min.X+18, r.Max.Y-ipFootH, r.Dx()-36)
+	skin.TextCentered(screen, "Click an item to add it to the pack. Click outside to close.", skin.Small,
+		(r.Min.X+r.Max.X)/2, r.Max.Y-ipFootH+10, skin.Dim)
 }

@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"image/color"
 
+	"dungeoneer/ui/skin"
+	"image"
+
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/text"
-	"github.com/hajimehoshi/ebiten/v2/vector"
-	"golang.org/x/image/font/basicfont"
 )
 
 // QualityColor returns the display color for a given quality tier.
@@ -21,52 +21,61 @@ func QualityColor(quality string) color.RGBA {
 	case items.RarityLegendary:
 		return color.RGBA{255, 160, 0, 255}
 	default: // common or empty
-		return color.RGBA{200, 200, 200, 255}
+		return color.RGBA{196, 184, 164, 255}
 	}
+}
+
+// tipLine is one line of a tooltip.
+type tipLine struct {
+	text string
+	clr  color.NRGBA
+	rule bool // a divider instead of text
 }
 
 // DrawItemTooltip renders an item tooltip anchored at (x, y), clamped to the
 // screen so it never overflows the window bounds.
 func DrawItemTooltip(dst *ebiten.Image, it *items.Item, x, y int) {
 	const (
-		lineH  = 15
-		padX   = 6
-		padY   = 6
-		charW  = 7
-		minW   = 120
-		ascent = 11 // basicfont.Face7x13 ascent in pixels
+		padX  = 12
+		padY  = 10
+		wrapW = 280
 	)
+	q := QualityColor(it.Quality)
+	nameClr := color.NRGBA{q.R, q.G, q.B, 255}
 
-	type tline struct {
-		text string
-		clr  color.RGBA
+	var lines []tipLine
+	add := func(txt string, clr color.NRGBA) {
+		for _, ln := range skin.Wrap(txt, skin.Body, wrapW) {
+			lines = append(lines, tipLine{text: ln, clr: clr})
+		}
 	}
-	var lines []tline
-
-	nameClr := QualityColor(it.Quality)
-	lines = append(lines, tline{it.Name, nameClr})
+	rule := func() { lines = append(lines, tipLine{rule: true}) }
 
 	typeStr := string(it.Type)
-	if it.GrantsAbility != "" {
-		typeStr += " — grants " + it.GrantsAbility
+	if it.Quality != "" {
+		typeStr = it.Quality + " " + typeStr
 	}
 	if typeStr != "" {
-		lines = append(lines, tline{typeStr, color.RGBA{160, 160, 160, 255}})
+		add(typeStr, skin.Dim)
+	}
+	if it.GrantsAbility != "" {
+		add("Grants "+it.GrantsAbility, skin.GoldBright)
 	}
 
 	if it.Description != "" {
-		lines = append(lines, tline{it.Description, color.RGBA{220, 220, 180, 255}})
+		rule()
+		add(it.Description, skin.Parchment)
 	}
 
 	if len(it.Stats) > 0 {
-		order := []string{"Strength", "Dexterity", "Vitality", "Intelligence", "Luck"}
-		for _, stat := range order {
+		rule()
+		for _, stat := range [...]string{"Strength", "Dexterity", "Vitality", "Intelligence", "Luck"} {
 			if v, ok := it.Stats[stat]; ok {
-				clr := color.RGBA{80, 220, 80, 255}
+				clr := skin.Good
 				if v < 0 {
-					clr = color.RGBA{220, 80, 80, 255}
+					clr = skin.Bad
 				}
-				lines = append(lines, tline{fmt.Sprintf("%s %+d", stat, v), clr})
+				add(fmt.Sprintf("%+d %s", v, stat), clr)
 			}
 		}
 	}
@@ -109,56 +118,74 @@ func DrawItemTooltip(dst *ebiten.Image, it *items.Item, x, y int) {
 			txt += fmt.Sprintf(" (cooldown %.1fs)", eff.CooldownSec)
 		}
 
-		lines = append(lines, tline{txt, color.RGBA{200, 180, 255, 255}})
+		add(txt, color.NRGBA{200, 180, 255, 255})
 	}
 
 	if syn := SynergyLine(it.ID, it.GrantsAbility); syn != "" {
-		lines = append(lines, tline{syn, color.RGBA{255, 190, 110, 255}})
+		add(syn, color.NRGBA{255, 190, 110, 255})
 	}
 
 	// Show set membership if this item belongs to a set.
 	for _, set := range items.SetRegistry {
 		for _, mid := range set.MemberIDs {
 			if mid == it.ID {
-				lines = append(lines, tline{
-					fmt.Sprintf("Set: %s (%d pieces)", set.Name, len(set.MemberIDs)),
-					color.RGBA{255, 200, 80, 255},
-				})
+				add(fmt.Sprintf("Set: %s (%d pieces)", set.Name, len(set.MemberIDs)), skin.Gold)
 				break
 			}
 		}
 	}
 
 	if it.FlavorText != "" {
-		lines = append(lines, tline{it.FlavorText, color.RGBA{160, 140, 120, 255}})
+		rule()
+		add(it.FlavorText, color.NRGBA{160, 140, 120, 255})
 	}
 
-	// Measure width and height.
-	w := minW
+	// Measure.
+	lineH := skin.LineHeight(skin.Body)
+	nameH := skin.LineHeight(skin.Label) + 4
+	w := skin.Width(it.Name, skin.Label)
+	h := padY*2 + nameH
 	for _, ln := range lines {
-		if cw := len(ln.text)*charW + padX*2; cw > w {
-			w = cw
+		if ln.rule {
+			h += 9
+			continue
+		}
+		h += lineH
+		if lw := skin.Width(ln.text, skin.Body); lw > w {
+			w = lw
 		}
 	}
-	h := len(lines)*lineH + padY*2
+	w += padX * 2
+	if w < 150 {
+		w = 150
+	}
 
 	// Clamp to screen edges.
 	sw, sh := dst.Bounds().Dx(), dst.Bounds().Dy()
-	if x+w > sw {
+	if x+w > sw-4 {
 		x = sw - w - 4
 	}
-	if y+h > sh {
+	if y+h > sh-4 {
 		y = sh - h - 4
 	}
+	if x < 4 {
+		x = 4
+	}
+	if y < 4 {
+		y = 4
+	}
 
-	// Background panel.
-	vector.DrawFilledRect(dst, float32(x), float32(y), float32(w), float32(h), color.RGBA{10, 10, 20, 220}, false)
-	vector.StrokeRect(dst, float32(x), float32(y), float32(w), float32(h), 1, nameClr, false)
-
-	// Draw each line with its color. text.Draw baseline = y + ascent.
-	for i, ln := range lines {
-		ty := y + padY + i*lineH + ascent
-		text.Draw(dst, ln.text, basicfont.Face7x13, x+padX, ty, ln.clr)
+	skin.PanelLite(dst, image.Rect(x, y, x+w, y+h), nameClr)
+	skin.Text(dst, it.Name, skin.Label, x+padX, y+padY-2, nameClr)
+	cy := y + padY + nameH
+	for _, ln := range lines {
+		if ln.rule {
+			skin.RulePlain(dst, x+padX, cy+4, w-padX*2)
+			cy += 9
+			continue
+		}
+		skin.Text(dst, ln.text, skin.Body, x+padX, cy, ln.clr)
+		cy += lineH
 	}
 }
 

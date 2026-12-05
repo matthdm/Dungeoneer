@@ -11,6 +11,7 @@
 package game
 
 import (
+	"dungeoneer/ui/skin"
 	"dungeoneer/coords"
 	"dungeoneer/combat"
 	"dungeoneer/constants"
@@ -39,6 +40,9 @@ var menuStart = time.Now()
 var controlToggle bool = false
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.Shots != nil {
+		defer g.Shots.afterDraw(g, screen)
+	}
 	if g.Auto != nil {
 		start := time.Now()
 		defer func() { g.Auto.afterDraw(screen, time.Since(start)) }()
@@ -107,7 +111,11 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	}
 
 	if g.hintTimer > 0 {
-		ebitenutil.DebugPrintAt(screen, g.hint, g.hintX, g.hintY)
+		hx, hy := g.hintX, g.hintY
+		if hx == hintCentred {
+			hx, hy = (g.w-skin.Width(g.hint, skin.Body))/2, g.h-142
+		}
+		drawHintLabel(screen, g.hint, hx, hy)
 	}
 
 	if g.LoreLibrary != nil {
@@ -135,7 +143,13 @@ func (g *Game) Draw(screen *ebiten.Image) {
 		g.drawEventPanel(screen)
 	}
 	if g.ActiveToast != nil {
-		g.ActiveToast.Draw(screen, g.w, g.h)
+		// High on the screen: clear of the skill belt, of the buttons at the
+		// foot of every panel, and of the boss bar when there is one.
+		top := 30
+		if g.BossBar != nil && g.BossBar.Visible {
+			top = 96
+		}
+		g.ActiveToast.Draw(screen, g.w, top)
 	}
 	// Fade overlay drawn last so it covers everything.
 	if g.Transition != nil {
@@ -157,8 +171,7 @@ func (g *Game) drawMainMenu(screen *ebiten.Image, cx, cy float64) {
 }
 
 func (g *Game) drawGameOver(screen *ebiten.Image) {
-	msg := "GAME OVER - Press V to Restart"
-	ebitenutil.DebugPrintAt(screen, msg, g.w/2-100, g.h/2)
+	drawSummary(screen, "Game Over", color.NRGBA{196, 40, 30, 255}, nil, "V", "Restart")
 }
 
 func (g *Game) drawMainMenuLabels(screen *ebiten.Image, cx, cy float64) {
@@ -208,7 +221,8 @@ func (g *Game) drawMainMenuLabels(screen *ebiten.Image, cx, cy float64) {
 
 	if g.noSaveTimer > 0 {
 		msg := "No saved game found"
-		ebitenutil.DebugPrintAt(screen, msg, int(cx)-len(msg)*3, int(cy)+20)
+		tw := skin.Width(msg, skin.Body)
+		drawHintLabel(screen, msg, int(cx)-tw/2, g.h-70)
 	}
 }
 
@@ -438,9 +452,6 @@ func (g *Game) drawPlaying(screen *ebiten.Image, cx, cy float64) {
 		g.BossBar.Draw(screen, g.w)
 	}
 	g.drawBossFloorAnnouncement(screen)
-	if g.HeroPanel != nil && g.HeroPanel.IsVisible() {
-		g.HeroPanel.Draw(screen)
-	}
 	if g.InventoryScreen != nil && g.InventoryScreen.Active {
 		g.InventoryScreen.Draw(screen, g.player)
 	}
@@ -682,29 +693,16 @@ func (g *Game) drawBossFloorAnnouncement(screen *ebiten.Image) {
 	if g.bossFloorAnnouncement < 60 {
 		alpha = float64(g.bossFloorAnnouncement) / 60.0
 	}
-	msg := "A great evil stirs ahead..."
-	charW := 7  // basicfont character width
-	scale := 2.0
-	textW := len(msg) * charW * int(scale)
-	x := g.w/2 - textW/2
-	y := g.h/3
+	msg := "A great evil stirs ahead"
+	y := g.h / 3
 
-	// Dark backdrop strip.
-	stripH := int(13*scale) + 16
-	stripImg := ebiten.NewImage(g.w, stripH)
-	stripImg.Fill(color.RGBA{0, 0, 0, uint8(alpha * 140)})
-	stripOp := &ebiten.DrawImageOptions{}
-	stripOp.GeoM.Translate(0, float64(y-8))
-	screen.DrawImage(stripImg, stripOp)
-
-	// Text — fade by drawing at reduced alpha via a temporary image.
-	textImg := ebiten.NewImage(textW+4, int(13*scale))
-	ebitenutil.DebugPrintAt(textImg, msg, 0, 0)
-	textOp := &ebiten.DrawImageOptions{}
-	textOp.GeoM.Scale(scale, scale)
-	textOp.GeoM.Translate(float64(x), float64(y))
-	textOp.ColorScale.ScaleAlpha(float32(alpha))
-	screen.DrawImage(textImg, textOp)
+	// A dark band that fades out toward both edges of the screen.
+	band := color.NRGBA{0, 0, 0, uint8(alpha * 170)}
+	clear := color.NRGBA{}
+	skin.GradientH(screen, image.Rect(0, y-14, g.w/2, y+62), clear, band)
+	skin.GradientH(screen, image.Rect(g.w/2, y-14, g.w, y+62), band, clear)
+	skin.TextCentered(screen, msg, skin.Title, g.w/2, y, skin.Alpha(color.NRGBA{214, 60, 44, 255}, alpha))
+	skin.TextCentered(screen, "Steel yourself.", skin.Small, g.w/2, y+38, skin.Alpha(skin.Dim, alpha))
 }
 
 func (g *Game) drawFloorTiles(target *ebiten.Image, scale, cx, cy float64) {

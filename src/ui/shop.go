@@ -2,10 +2,11 @@ package ui
 
 import (
 	"fmt"
-	"image/color"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -84,49 +85,51 @@ func (s *Shop) Draw(screen *ebiten.Image) {
 	if !s.Active {
 		return
 	}
-	w, h := s.screenW, s.screenH
-
-	bg := ebiten.NewImage(w, h)
-	bg.Fill(color.NRGBA{5, 10, 20, 240})
-	screen.DrawImage(bg, &ebiten.DrawImageOptions{})
-
-	ebitenutil.DebugPrintAt(screen, fmt.Sprintf("HUB SHOP   Remnants: %d   [E] Buy  [Esc] Close", s.Remnants), 20, 12)
+	win, body := listWindow(screen, s.screenW, s.screenH, "Provisioner")
+	drawRemnants(screen, win, s.Remnants)
+	skin.HintsCentered(screen, (win.Min.X+win.Max.X)/2, listFooterY(win), "Up/Down", "Select", "E", "Buy", "Esc", "Close")
 
 	if len(s.Entries) == 0 {
-		ebitenutil.DebugPrintAt(screen, "Shop is empty.", w/2-50, h/2)
+		skin.TextCentered(screen, "Nothing is for sale.", skin.Body, (win.Min.X+win.Max.X)/2, (body.Min.Y+body.Max.Y)/2, skin.Dim)
 		return
 	}
 
-	y := 32
+	const rowH = 46
+	y := body.Min.Y + 4
 	for i, entry := range s.Entries {
-		rowH := 36
-		rowBg := ebiten.NewImage(w-40, rowH-2)
-		if i == s.SelectedIdx {
-			rowBg.Fill(color.NRGBA{60, 90, 40, 200})
-		} else {
-			rowBg.Fill(color.NRGBA{20, 30, 20, 180})
-		}
-		rop := &ebiten.DrawImageOptions{}
-		rop.GeoM.Translate(20, float64(y))
-		screen.DrawImage(rowBg, rop)
-
-		stockStr := ""
-		if entry.StockMax > 0 {
-			stockStr = fmt.Sprintf(" [%d/%d]", entry.Purchased, entry.StockMax)
-		}
-		affordStr := ""
-		if !entry.CanAfford {
-			affordStr = " (can't afford)"
-		}
-		label := fmt.Sprintf("%s — %d Remnants%s%s", entry.Name, entry.Cost, stockStr, affordStr)
-		ebitenutil.DebugPrintAt(screen, label, 28, y+4)
-
-		if i == s.SelectedIdx && entry.CanAfford && (entry.StockMax == 0 || entry.Purchased < entry.StockMax) {
-			ebitenutil.DebugPrintAt(screen, "[E] Purchase", 28, y+18)
-		}
-		y += rowH
-		if y > h-20 {
+		if y+rowH > body.Max.Y {
 			break
 		}
+		row := image.Rect(body.Min.X, y, body.Max.X, y+rowH-4)
+		selected := i == s.SelectedIdx
+		tx, ty := listRow(screen, row, selected)
+		soldOut := entry.StockMax > 0 && entry.Purchased >= entry.StockMax
+
+		nameClr := skin.Parchment
+		switch {
+		case soldOut || !entry.CanAfford:
+			nameClr = skin.Faint
+		case selected:
+			nameClr = skin.GoldBright
+		}
+		skin.Text(screen, entry.Name, skin.Bold, tx, ty, nameClr)
+
+		sub, subClr := "", skin.Dim
+		switch {
+		case soldOut:
+			sub = "Sold out"
+		case !entry.CanAfford:
+			sub, subClr = "Not enough remnants", skin.Bad
+		case entry.StockMax > 0:
+			sub = fmt.Sprintf("%d of %d bought", entry.Purchased, entry.StockMax)
+		}
+		skin.Text(screen, sub, skin.Small, tx, ty+18, subClr)
+
+		costClr := skin.GoldBright
+		if !entry.CanAfford {
+			costClr = skin.Bad
+		}
+		skin.TextRight(screen, fmt.Sprintf("%d", entry.Cost), skin.Bold, row.Max.X-14, ty+8, costClr)
+		y += rowH
 	}
 }

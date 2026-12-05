@@ -1,13 +1,11 @@
 package game
 
 import (
+	"dungeoneer/ui/skin"
 	"fmt"
-	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // loadScreenMeta and loadScreenRunSave hold data for the current load screen session.
@@ -44,42 +42,18 @@ func (g *Game) updateLoadScreen() error {
 
 // drawLoadScreen renders the load game screen.
 func (g *Game) drawLoadScreen(screen *ebiten.Image) {
-	w, h := screen.Bounds().Dx(), screen.Bounds().Dy()
-
-	vector.DrawFilledRect(screen, 0, 0, float32(w), float32(h), color.NRGBA{0, 0, 0, 200}, false)
-
-	cx := w / 2
-	cy := h/2 - 80
-
-	title := "LOAD GAME"
-	ebitenutil.DebugPrintAt(screen, title, cx-len(title)*3, cy)
-	cy += 30
-	ebitenutil.DebugPrintAt(screen, "─────────────────────────", cx-75, cy)
-	cy += 20
-
+	var rows []summaryRow
 	if loadScreenRunSave != nil {
-		ebitenutil.DebugPrintAt(screen,
-			fmt.Sprintf("Resume Run — Floor %d / %d",
-				loadScreenRunSave.RunState.CurrentFloor,
-				loadScreenRunSave.RunState.TotalFloors),
-			cx-90, cy)
-		cy += 16
+		rows = append(rows,
+			summaryRow{label: "Run in progress", value: fmt.Sprintf("Floor %d of %d",
+				loadScreenRunSave.RunState.CurrentFloor, loadScreenRunSave.RunState.TotalFloors), clr: skin.GoldBright},
+			summaryRow{})
 	}
-
 	if loadScreenMeta != nil {
-		lines := [3]string{
-			fmt.Sprintf("Total Runs:     %d", loadScreenMeta.RunCount),
-			fmt.Sprintf("Best Floor:     %d", loadScreenMeta.BestFloor),
-			fmt.Sprintf("Remnants:       %d", loadScreenMeta.Remnants),
-		}
-		for _, line := range lines {
-			ebitenutil.DebugPrintAt(screen, line, cx-70, cy)
-			cy += 16
-		}
+		rows = append(rows,
+			summaryRow{label: "Total runs", value: fmt.Sprintf("%d", loadScreenMeta.RunCount)},
+			summaryRow{label: "Deepest floor", value: fmt.Sprintf("%d", loadScreenMeta.BestFloor)},
+			summaryRow{label: "Remnants", value: fmt.Sprintf("%d", loadScreenMeta.Remnants)})
 	}
-
-	cy += 20
-	ebitenutil.DebugPrintAt(screen, "ENTER  Continue", cx-50, cy)
-	cy += 16
-	ebitenutil.DebugPrintAt(screen, "ESC    Back", cx-50, cy)
+	drawSummary(screen, "Load Game", skin.Gold, rows, "Enter", "Continue", "Esc", "Back")
 }

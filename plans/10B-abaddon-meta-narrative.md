@@ -9,6 +9,8 @@ last-touched: 2026-04-30
 
 # Plan: Phase 10B — Abaddon, Alignment System & Endgame Narrative
 
+> **Canon note (2026-12-05, from `QS1-quest-system.md`, awaiting Matthew's approval):** QS1 proposes cutting the two alignment scores. Abaddon's tiers would read the quest ledger (who was raised, who was felled, what was handed over) instead. Do not build the alignment system before Matthew answers.
+
 ## Goal
 
 Implement the meta-narrative capstone: Abaddon appears in the hub after 10+ runs as a philosophical observer who cannot be fought, speaks in riddles, and gradually becomes more direct as the player accumulates runs, NPC defeats, and lore. The alignment system tracks player choices across all NPC arcs on two axes (Order↔Chaos, Creation↔Destruction) and gates Abaddon's dialogue tiers and final endgame resolution text.

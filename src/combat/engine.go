@@ -95,6 +95,10 @@ func NewDefaultCombatEngine(seed uint64) *DefaultCombatEngine {
 	}
 }
 
+// VoidSigilHPCost is what a void skill costs in HP, instead of mana, while
+// hollow_sigil is worn.
+const VoidSigilHPCost = 2
+
 const (
 	baseCritChance     = 0.05  // 5% base crit chance (Luck not yet wired in)
 	critMultiplier     = 1.5   // 1.5× damage on crit
@@ -177,6 +181,28 @@ func recordKill(state *CombatState, events *[]Event) {
 	*events = append(*events, Event{Type: EventTargetDied, Value: state.KillStreak})
 	*events = append(*events, Event{Type: EventStreakChange, Value: state.KillStreak})
 	applyKillPassives(state, events)
+}
+
+// PassiveDamageMult is what the wearer's passives multiply a weapon hit by
+// (marrow_ring, hollow_sigil, blood_vow_amulet, resonance_crystal). The game
+// layer applies it to the click attack, which it runs outside the engine.
+func PassiveDamageMult(state *CombatState) float64 { return passiveDmgBonusMult(state) }
+
+// applyPassiveBurn sets the target alight if a worn passive burns on a weapon
+// hit (ember_mantle).
+func applyPassiveBurn(state *CombatState, events *[]Event) {
+	scanArtifacts(state, func(id string, eff ArtifactEffect) bool {
+		if eff.IsPassive && eff.BurnDPS > 0 {
+			durationMult := 1.0 + float64(state.SkillDurationPct)/100.0
+			applyDoT(state, id, eff.BurnDPS, eff.BurnDurationSec*durationMult)
+			// The burn marks a target that carries no other mark.
+			if state.TargetHP > 0 && (state.TargetMark == "" || state.TargetMark == MarkBurning) {
+				setMark(state, events, MarkBurning, eff.BurnDurationSec*durationMult)
+			}
+			return false
+		}
+		return true
+	})
 }
 
 // passiveDmgBonusMult returns the cumulative passive damage multiplier from all
@@ -409,6 +435,11 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 		case ActionExternalHit:
 			externalHit(&state, &events, a.Tag, a.Value)
 
+		case ActionPrimaryHit:
+			if state.HasTarget && !state.TargetIsDead {
+				applyPassiveBurn(&state, &events)
+			}
+
 		case ActionActivateSkill:
 			idx := a.SlotIdx
 			if idx < 0 || idx >= len(state.EquippedArtifacts) {
@@ -583,7 +614,7 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 				}
 				// DamageMultiplier: melee/physical skills that strike for N× base weapon damage.
 				// IsBlinkStrike sets NextCritGuaranteed before this runs, so the blink strike crits.
-				if effect.DamageMultiplier > 0 {
+				if effect.DamageMultiplier > 0 && targetOK {
 					e.strike(&state, &events, float64(state.PlayerDamage)*effect.DamageMultiplier, state.NextCritGuaranteed, artifactID)
 					state.NextCritGuaranteed = false
 				}
@@ -639,7 +670,7 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 				if effect.Domain == "void" && effect.HPCostPct == 0 {
 					scanArtifacts(&state, func(_ string, eqEff ArtifactEffect) bool {
 						if eqEff.VoidCostsHP {
-							const voidHPCost = 10
+							const voidHPCost = VoidSigilHPCost
 							state.PlayerHP -= voidHPCost
 							if state.PlayerHP < 1 {
 								state.PlayerHP = 1
@@ -708,19 +739,7 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 			// Reset timer using the momentum-reduced interval.
 			state.AutoAttackTimer = effectiveInterval
 
-			// Check for passive burn from equipped artifacts (ember_mantle).
-			scanArtifacts(&state, func(id string, eff ArtifactEffect) bool {
-				if eff.IsPassive && eff.BurnDPS > 0 {
-					durationMult := 1.0 + float64(state.SkillDurationPct)/100.0
-					applyDoT(&state, id, eff.BurnDPS, eff.BurnDurationSec*durationMult)
-					// The burn marks a target that carries no other mark.
-					if state.TargetHP > 0 && (state.TargetMark == "" || state.TargetMark == MarkBurning) {
-						setMark(&state, &events, MarkBurning, eff.BurnDurationSec*durationMult)
-					}
-					return false
-				}
-				return true
-			})
+			applyPassiveBurn(&state, &events)
 
 			// A hit made from shadow form leaves the target Exposed.
 			if state.InShadow && state.TargetHP > 0 {

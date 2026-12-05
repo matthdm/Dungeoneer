@@ -2,14 +2,11 @@ package ui
 
 import (
 	"dungeoneer/controls"
-	"fmt"
+	"dungeoneer/ui/skin"
 	"image"
-	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // ControlsMenu shows all key bindings and allows remapping
@@ -140,26 +137,12 @@ func (cm *ControlsMenu) Draw(screen *ebiten.Image) {
 	if !cm.visible {
 		return
 	}
+	skin.Veil(screen, 0.6)
+	body := skin.PanelTitled(screen, cm.rect, "Controls")
 
-	// Draw overlay
-	DrawMenuOverlay(screen, cm.style.overlayColor)
-
-	// Draw window
-	DrawMenuWindow(screen, &cm.style, float32(cm.rect.Min.X), float32(cm.rect.Min.Y),
-		float32(cm.rect.Dx()), float32(cm.rect.Dy()))
-
-	// Draw title
-	ebitenutil.DebugPrintAt(screen, "CONTROLS", cm.rect.Min.X+20, cm.rect.Min.Y+15)
-
-	// Draw instructions
-	instructionsY := cm.rect.Min.Y + 40
-	ebitenutil.DebugPrintAt(screen, "↑/↓ Navigate | Enter/Space Remap | R Reset | Esc Cancel", cm.rect.Min.X+15, instructionsY)
-
-	// Draw control items
-	itemHeight := 25
-	startY := instructionsY + 30
-	contentX := cm.rect.Min.X + 20
-	contentWidth := cm.rect.Dx() - 40
+	const itemHeight = 26
+	startY := body.Min.Y + 6
+	keyX := body.Min.X + body.Dx()*58/100
 
 	end := cm.scrollOffset + cm.itemsPerPage
 	if end > len(cm.actions) {
@@ -169,30 +152,29 @@ func (cm *ControlsMenu) Draw(screen *ebiten.Image) {
 	for i := cm.scrollOffset; i < end; i++ {
 		action := cm.actions[i]
 		itemY := startY + (i-cm.scrollOffset)*itemHeight
+		row := image.Rect(body.Min.X, itemY, body.Max.X-12, itemY+itemHeight-2)
+		selected := i == cm.selectedIndex
 
-		// Highlight selected
-		if i == cm.selectedIndex {
-			vector.DrawFilledRect(screen, float32(contentX), float32(itemY-5),
-				float32(contentWidth), float32(itemHeight), color.RGBA{100, 100, 150, 100}, false)
-
-			if cm.isRemapping {
-				ebitenutil.DebugPrintAt(screen, "Press a key...", contentX+300, itemY)
-			}
+		labelClr := skin.Parchment
+		if selected {
+			skin.SelectRow(screen, row)
+			labelClr = skin.GoldBright
 		}
+		skin.Text(screen, controls.GetActionLabel(action), skin.Body, row.Min.X+12, itemY+3, labelClr)
 
-		// Draw action label
-		label := controls.GetActionLabel(action)
-		ebitenutil.DebugPrintAt(screen, label, contentX, itemY)
-
-		// Draw current binding
-		binding := cm.ctrl.GetBinding(action)
-		keyName := controls.GetKeyName(binding.Primary)
-		ebitenutil.DebugPrintAt(screen, keyName, contentX+280, itemY)
+		if selected && cm.isRemapping {
+			skin.Text(screen, "Press a key…", skin.Body, keyX, itemY+3, skin.GoldBright)
+			continue
+		}
+		skin.Key(screen, controls.GetKeyName(cm.ctrl.GetBinding(action).Primary), keyX, itemY+2)
 	}
 
-	// Draw scroll indicator
-	if len(cm.actions) > cm.itemsPerPage {
-		scrollIndicator := fmt.Sprintf("%d/%d", cm.scrollOffset/cm.itemsPerPage+1, (len(cm.actions)+cm.itemsPerPage-1)/cm.itemsPerPage)
-		ebitenutil.DebugPrintAt(screen, scrollIndicator, cm.rect.Max.X-60, cm.rect.Max.Y-20)
+	if n := len(cm.actions); n > cm.itemsPerPage {
+		track := image.Rect(body.Max.X-6, startY, body.Max.X-1, startY+cm.itemsPerPage*itemHeight)
+		skin.Scrollbar(screen, track, float64(cm.scrollOffset)/float64(n-cm.itemsPerPage), float64(cm.itemsPerPage)/float64(n))
 	}
+
+	skin.RulePlain(screen, cm.rect.Min.X+18, cm.rect.Max.Y-40, cm.rect.Dx()-36)
+	skin.HintsCentered(screen, (cm.rect.Min.X+cm.rect.Max.X)/2, cm.rect.Max.Y-30,
+		"Up/Down", "Select", "Enter", "Rebind", "R", "Reset", "Esc", "Back")
 }

@@ -73,6 +73,22 @@ func (g *Game) noteExternalHit(artifactID string, damage int) {
 	}
 }
 
+// notePrimaryHit tells the combat engine the click attack struck the current
+// target, so a worn passive that burns on a weapon hit applies to it.
+func (g *Game) notePrimaryHit() {
+	if na, ok := g.CombatAdapt.(*NewCombatAdapter); ok {
+		na.pendingActions = append(na.pendingActions, combat.Action{Type: combat.ActionPrimaryHit})
+	}
+}
+
+// passiveDamageMult is what the worn passives multiply a click attack by.
+func (g *Game) passiveDamageMult() float64 {
+	if na, ok := g.CombatAdapt.(*NewCombatAdapter); ok {
+		return combat.PassiveDamageMult(&na.combatState)
+	}
+	return 1
+}
+
 // onDetonation shows a detonation and deals what it does to the enemies
 // around the target m (which may have died from the hit, or be nil).
 func (g *Game) onDetonation(ev combat.Event, m *entities.Monster) {

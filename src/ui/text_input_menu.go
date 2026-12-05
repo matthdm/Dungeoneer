@@ -5,8 +5,9 @@ import (
 	"strings"
 	"unicode"
 
+	"dungeoneer/ui/skin"
+
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -50,7 +51,7 @@ func (t *TextInputMenu) Update() {
 		}
 	}
 
-	if ebiten.IsKeyPressed(ebiten.KeyBackspace) && len(t.input) > 0 {
+	if (inpututil.IsKeyJustPressed(ebiten.KeyBackspace) || inpututil.KeyPressDuration(ebiten.KeyBackspace) > 25) && len(t.input) > 0 {
 		t.input = t.input[:len(t.input)-1]
 	}
 	if inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
@@ -78,16 +79,20 @@ func (t *TextInputMenu) Draw(screen *ebiten.Image) {
 	if !t.visible {
 		return
 	}
-	style := DefaultMenuStyles()
-	DrawMenuOverlay(screen, DefaultOverlayColor)
-	DrawMenuWindow(screen, &style, float32(t.rect.Min.X), float32(t.rect.Min.Y), float32(t.rect.Dx()), float32(t.rect.Dy()))
+	skin.Veil(screen, 0.55)
+	body := skin.PanelTitled(screen, t.rect, t.Title)
 
-	ebitenutil.DebugPrintAt(screen, t.Title, t.rect.Min.X+20, t.rect.Min.Y+20)
-	ebitenutil.DebugPrintAt(screen, t.Prompt, t.rect.Min.X+20, t.rect.Min.Y+60)
-	ebitenutil.DebugPrintAt(screen, t.input+"|", t.rect.Min.X+20, t.rect.Min.Y+80)
+	skin.Text(screen, t.Prompt, skin.Body, body.Min.X+6, body.Min.Y+6, skin.Parchment)
+	field := image.Rect(body.Min.X+6, body.Min.Y+32, body.Max.X-6, body.Min.Y+60)
+	skin.Inset(screen, field)
+	shown := skin.Fit(t.input, skin.Body, field.Dx()-24)
+	skin.Text(screen, shown, skin.Body, field.Min.X+8, field.Min.Y+6, skin.GoldBright)
+	// Caret.
+	cx := field.Min.X + 9 + skin.Width(shown, skin.Body)
+	skin.Fill(screen, image.Rect(cx, field.Min.Y+6, cx+1, field.Max.Y-6), skin.Gold)
 
 	for i, inst := range t.Instructions {
-		ebitenutil.DebugPrintAt(screen, inst, t.rect.Min.X+20, t.rect.Max.Y-40+i*15)
+		skin.TextCentered(screen, inst, skin.Small, (t.rect.Min.X+t.rect.Max.X)/2, t.rect.Max.Y-46+i*16, skin.Dim)
 	}
 }
 

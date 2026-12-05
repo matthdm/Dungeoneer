@@ -1,11 +1,12 @@
 package ui
 
 import (
-	"image/color"
-	"strings"
+	"fmt"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -19,7 +20,7 @@ type LoreEntry struct {
 }
 
 var loreCategories = []string{"character", "cosmology", "history", "fragment"}
-var loreCategoryLabels = []string{"1:Character", "2:Cosmology", "3:History", "4:Fragment"}
+var loreCategoryLabels = []string{"Characters", "Cosmology", "History", "Fragments"}
 
 // LoreLibrary is a full-screen lore reading UI with category tabs and scroll.
 type LoreLibrary struct {
@@ -64,13 +65,14 @@ func (l *LoreLibrary) Update() {
 		l.Active = false
 		return
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyArrowDown) {
-		l.ScrollOffset++
+	// One entry per press or wheel notch. Holding the key used to scroll an
+	// entry every tick, which threw the list off the end at once.
+	_, wheel := ebiten.Wheel()
+	if inpututil.IsKeyJustPressed(ebiten.KeyArrowDown) || inpututil.IsKeyJustPressed(ebiten.KeyS) || wheel < 0 {
+		l.ScrollOffset++ // Draw clamps it to the category's length
 	}
-	if ebiten.IsKeyPressed(ebiten.KeyArrowUp) {
-		if l.ScrollOffset > 0 {
-			l.ScrollOffset--
-		}
+	if (inpututil.IsKeyJustPressed(ebiten.KeyArrowUp) || inpututil.IsKeyJustPressed(ebiten.KeyW) || wheel > 0) && l.ScrollOffset > 0 {
+		l.ScrollOffset--
 	}
 	for i, cat := range loreCategories {
 		key := ebiten.Key(int(ebiten.Key1) + i)
@@ -86,34 +88,36 @@ func (l *LoreLibrary) Draw(screen *ebiten.Image) {
 	if !l.Active {
 		return
 	}
-	w, h := l.screenW, l.screenH
-
-	// Full-screen dark background.
-	bg := ebiten.NewImage(w, h)
-	bg.Fill(color.NRGBA{10, 8, 15, 235})
-	screen.DrawImage(bg, &ebiten.DrawImageOptions{})
-
-	ebitenutil.DebugPrintAt(screen, "LORE LIBRARY  [Esc] Close", w/2-70, 12)
-	ebitenutil.DebugPrintAt(screen, "[1] Character  [2] Cosmology  [3] History  [4] Fragment  [Up/Down] Scroll", 20, 28)
+	win, body := listWindow(screen, l.screenW, l.screenH, "Lore Library")
+	skin.HintsCentered(screen, (win.Min.X+win.Max.X)/2, listFooterY(win), "1-4", "Category", "Up/Down", "Scroll", "Esc", "Close")
 
 	// Category tabs.
+	tabW := body.Dx() / len(loreCategories)
 	for i, cat := range loreCategories {
-		tx := 20 + i*132
-		ty := 50
+		tab := image.Rect(body.Min.X+i*tabW, body.Min.Y, body.Min.X+(i+1)*tabW-6, body.Min.Y+26)
+		clr := skin.Dim
 		if cat == l.ActiveCategory {
-			hl := ebiten.NewImage(124, 16)
-			hl.Fill(color.NRGBA{100, 80, 40, 180})
-			hlOp := &ebiten.DrawImageOptions{}
-			hlOp.GeoM.Translate(float64(tx-4), float64(ty-2))
-			screen.DrawImage(hl, hlOp)
+			skin.Inset(screen, tab)
+			skin.Fill(screen, image.Rect(tab.Min.X+1, tab.Max.Y-3, tab.Max.X-1, tab.Max.Y-1), skin.Gold)
+			clr = skin.GoldBright
 		}
-		ebitenutil.DebugPrintAt(screen, loreCategoryLabels[i], tx, ty)
+		skin.Text(screen, fmt.Sprintf("%d", i+1), skin.Small, tab.Min.X+8, tab.Min.Y+6, skin.Faint)
+		skin.TextCentered(screen, loreCategoryLabels[i], skin.Label, (tab.Min.X+tab.Max.X)/2, tab.Min.Y+4, clr)
 	}
 
 	// Entry list.
-	const lineH = 64
-	y := 74
-	shown := 0
+	const entryH = 86
+	bodyLineH := skin.LineHeight(skin.Small)
+	y := body.Min.Y + 38
+	shown, total := 0, 0
+	for _, entry := range l.Entries {
+		if entry.Category == l.ActiveCategory {
+			total++
+		}
+	}
+	if l.ScrollOffset > total-1 && total > 0 {
+		l.ScrollOffset = total - 1
+	}
 	for _, entry := range l.Entries {
 		if entry.Category != l.ActiveCategory {
 			continue
@@ -122,43 +126,38 @@ func (l *LoreLibrary) Draw(screen *ebiten.Image) {
 		if shown-1 < l.ScrollOffset {
 			continue
 		}
-		if y > h-20 {
+		if y+entryH > body.Max.Y {
 			break
 		}
-
-		entryBg := ebiten.NewImage(w-40, lineH-4)
-		entryBg.Fill(color.NRGBA{30, 25, 40, 200})
-		ebOp := &ebiten.DrawImageOptions{}
-		ebOp.GeoM.Translate(20, float64(y))
-		screen.DrawImage(entryBg, ebOp)
+		row := image.Rect(body.Min.X, y, body.Max.X-12, y+entryH-6)
+		tx, ty := listRow(screen, row, false)
 
 		if entry.Unlocked {
-			ebitenutil.DebugPrintAt(screen, entry.Title, 28, y+4)
-			// Render body text with wrapping.
-			bodyY := y + 18
-			body := entry.Body
-			for len(body) > 0 && bodyY < y+lineH-4 {
-				cut := 100
-				if cut > len(body) {
-					cut = len(body)
+			skin.Text(screen, entry.Title, skin.Label, tx, ty-2, skin.Gold)
+			lines := skin.Wrap(entry.Body, skin.Small, row.Dx()-28)
+			for i, ln := range lines {
+				if i == 3 {
+					break
 				}
-				if cut < len(body) {
-					if idx := strings.LastIndex(body[:cut], " "); idx > 0 {
-						cut = idx
-					}
+				if i == 2 && len(lines) > 3 {
+					ln = skin.Fit(ln+" …", skin.Small, row.Dx()-28)
 				}
-				ebitenutil.DebugPrintAt(screen, body[:cut], 28, bodyY)
-				body = strings.TrimSpace(body[cut:])
-				bodyY += 12
+				skin.Text(screen, ln, skin.Small, tx, ty+20+i*bodyLineH, skin.Parchment)
 			}
 		} else {
-			ebitenutil.DebugPrintAt(screen, "???", 28, y+4)
-			ebitenutil.DebugPrintAt(screen, "Unlock through exploration or NPC dialogue.", 28, y+18)
+			skin.Text(screen, "Undiscovered", skin.Label, tx, ty-2, skin.Faint)
+			skin.Text(screen, "Found through exploration or in conversation.", skin.Small, tx, ty+20, skin.Faint)
 		}
-		y += lineH
+		y += entryH
 	}
 
-	if shown == 0 {
-		ebitenutil.DebugPrintAt(screen, "(no entries in this category)", w/2-100, h/2)
+	if total == 0 {
+		skin.TextCentered(screen, "Nothing recorded here yet.", skin.Body, (win.Min.X+win.Max.X)/2, (body.Min.Y+body.Max.Y)/2, skin.Dim)
+		return
+	}
+	visible := (body.Max.Y - body.Min.Y - 38) / entryH
+	if total > visible {
+		track := image.Rect(body.Max.X-6, body.Min.Y+38, body.Max.X, body.Max.Y-4)
+		skin.Scrollbar(screen, track, float64(l.ScrollOffset)/float64(total-1), float64(visible)/float64(total))
 	}
 }

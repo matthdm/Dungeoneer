@@ -1,12 +1,13 @@
 package game
 
 import (
+	"image"
+	"dungeoneer/ui/skin"
 	"fmt"
 	"image/color"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
@@ -58,56 +59,23 @@ func (g *Game) drawTargetPanel(screen *ebiten.Image) {
 	}
 	m := g.TargetedMonster
 
-	const panelW = 280
-	const panelH = 36
+	const panelW = 300
+	const panelH = 42
 	panelX := (g.w - panelW) / 2
-	panelY := 8
+	panelY := 10
+	skin.PanelLite(screen, image.Rect(panelX, panelY, panelX+panelW, panelY+panelH), skin.Blood)
 
-	// Background panel.
-	panelImg := ebiten.NewImage(panelW, panelH)
-	panelImg.Fill(color.NRGBA{R: 10, G: 10, B: 20, A: 200})
-	panelOp := &ebiten.DrawImageOptions{}
-	panelOp.GeoM.Translate(float64(panelX), float64(panelY))
-	screen.DrawImage(panelImg, panelOp)
-
-	// Border.
-	borderColor := color.NRGBA{R: 160, G: 40, B: 40, A: 220}
-	vector.StrokeRect(screen,
-		float32(panelX), float32(panelY),
-		float32(panelW), float32(panelH),
-		1, borderColor, false)
-
-	// Health bar background.
-	const barMargin = 4
-	const barH = 8
-	barW := panelW - barMargin*2
-	barY := panelY + panelH - barH - barMargin
-	barBg := ebiten.NewImage(barW, barH)
-	barBg.Fill(color.NRGBA{R: 60, G: 10, B: 10, A: 200})
-	barBgOp := &ebiten.DrawImageOptions{}
-	barBgOp.GeoM.Translate(float64(panelX+barMargin), float64(barY))
-	screen.DrawImage(barBg, barBgOp)
-
-	// Health bar fill.
 	hpPct := 1.0
 	if m.MaxHP > 0 {
 		hpPct = math.Max(0, math.Min(1.0, float64(m.HP)/float64(m.MaxHP)))
 	}
-	fillW := int(float64(barW) * hpPct)
-	if fillW > 0 {
-		barFill := ebiten.NewImage(fillW, barH)
-		barFill.Fill(color.NRGBA{R: 200, G: 40, B: 40, A: 230})
-		barFillOp := &ebiten.DrawImageOptions{}
-		barFillOp.GeoM.Translate(float64(panelX+barMargin), float64(barY))
-		screen.DrawImage(barFill, barFillOp)
-	}
+	skin.Bar(screen, image.Rect(panelX+8, panelY+panelH-16, panelX+panelW-8, panelY+panelH-7), hpPct, color.NRGBA{190, 36, 30, 255})
 
-	// Monster name — top-left of the panel.
-	nameText := m.Name
+	// Name on the left, level on the right.
+	skin.Text(screen, skin.Fit(m.Name, skin.Bold, panelW-80), skin.Bold, panelX+10, panelY+5, skin.Parchment)
 	if m.Level > 0 {
-		nameText = fmt.Sprintf("%s (Lv %d)", m.Name, m.Level)
+		skin.TextRight(screen, fmt.Sprintf("Level %d", m.Level), skin.Small, panelX+panelW-10, panelY+7, skin.Dim)
 	}
-	ebitenutil.DebugPrintAt(screen, nameText, panelX+6, panelY+4)
 
 	// Kill streak counter drawn inside the panel (bottom-right corner).
 	g.drawKillStreak(screen)
@@ -133,21 +101,10 @@ func (g *Game) drawKillStreak(screen *ebiten.Image) {
 		col = color.NRGBA{R: 240, G: 240, B: 240, A: 255} // white
 	}
 
-	// Draw a small tinted background chip at bottom-right, then the label.
-	const chipW, chipH = 36, 14
-	chipX := g.w - chipW - 8
-	chipY := g.h - chipH - 8
-
-	chip := ebiten.NewImage(chipW, chipH)
-	chip.Fill(color.NRGBA{R: col.R / 4, G: col.G / 4, B: col.B / 4, A: 200})
-	chipOp := &ebiten.DrawImageOptions{}
-	chipOp.GeoM.Translate(float64(chipX), float64(chipY))
-	screen.DrawImage(chip, chipOp)
-
-	vector.StrokeRect(screen,
-		float32(chipX), float32(chipY),
-		float32(chipW), float32(chipH),
-		1, col, false)
-
-	ebitenutil.DebugPrintAt(screen, label, chipX+4, chipY+1)
+	// A small chip beside the target panel.
+	chipX := (g.w+300)/2 + 8
+	chipY := 10
+	chipW := skin.Width(label, skin.Bold) + 16
+	skin.PanelLite(screen, image.Rect(chipX, chipY, chipX+chipW, chipY+24), col)
+	skin.Text(screen, label, skin.Bold, chipX+8, chipY+3, col)
 }

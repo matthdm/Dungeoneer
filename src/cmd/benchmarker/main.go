@@ -38,6 +38,11 @@
 //	--tolerance <pct>    Allowed drift for --check (default 5).
 //	--trace              Print the event log of one iteration of a single scenario.
 //	--trace-iter <n>     Which iteration --trace follows (default 0).
+//	--mode <name>        Override every scenario's mode. run: the build plays floors 1..floor
+//	                     as the game deals them (its enemies, rooms, level-ups, rest heals),
+//	                     and SURVIVAL is the share of runs that cleared the floor.
+//	                     stream: the old endless stream of generic enemies (a stress test).
+//	--dodge <pct>        Run mode: share of enemy attacks the player avoids (default 0).
 package main
 
 import (
@@ -80,6 +85,8 @@ func run() error {
 	tolerance := flag.Float64("tolerance", 5, "allowed drift for --check, in percent")
 	trace := flag.Bool("trace", false, "print the event log of one iteration of a single scenario")
 	traceIter := flag.Int("trace-iter", 0, "which iteration --trace follows")
+	mode := flag.String("mode", "", "override every scenario's mode: run (whole floors from the game's data) or stream")
+	dodge := flag.Int("dodge", 0, "run mode: percent of enemy attacks the player avoids (0 = never dodges, like the bot)")
 	flag.Parse()
 
 	if flag.NArg() > 0 {
@@ -105,6 +112,15 @@ func run() error {
 	}
 	if usesBaseline && (*floors != "" || *matrix || *iterations > 0 || *leveling || *primers || *trace || *pack > 0 || *ramp > 0) {
 		return errors.New("the baseline covers the scenarios as written; drop --floors, --matrix, --iterations, --leveling, --primers, --pack, --ramp and --trace")
+	}
+	if *mode != "" && *mode != combat.ModeRun && *mode != combat.ModeStream {
+		return fmt.Errorf("--mode %q is not run or stream", *mode)
+	}
+	if *dodge < 0 || *dodge > 100 {
+		return errors.New("--dodge must be between 0 and 100")
+	}
+	if usesBaseline && (*mode != "" || *dodge > 0) {
+		return errors.New("the baseline covers the scenarios as written; drop --mode and --dodge")
 	}
 	if *pack < 0 || *ramp < 0 {
 		return errors.New("--pack and --ramp must not be negative")
@@ -145,7 +161,7 @@ func run() error {
 			return fmt.Errorf("scenario %q: %w", scenarios[i].Name, err)
 		}
 	}
-	opts := combat.SimOptions{Seed: *seed, DurationSec: *duration}
+	opts := combat.SimOptions{Seed: *seed, DurationSec: *duration, Mode: *mode, DodgePct: *dodge}
 
 	if *trace {
 		if len(scenarios) != 1 || *floors != "" || *matrix {

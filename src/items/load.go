@@ -565,7 +565,7 @@ func registerNewArtifacts() {
 		Stackable:   false,
 		MaxStack:    1,
 		Equippable:  true,
-		Stats:       map[string]int{"Strength": 2},
+		Stats:       map[string]int{"Strength": 3},
 		Quality:     RarityUncommon,
 	})
 	// Intentional HP reduction ring for "The 55" build

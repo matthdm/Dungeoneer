@@ -11,6 +11,8 @@ last-touched: 2026-12-05
 
 **Status: systems half implemented 2026-12-05 (scope items 1 and 2), seen in bot screenshots only. The 40 new entries (3), bestiary and artifact pages (4) and library polish (5) are not started.**
 
+> **Canon note (2026-12-05, from `QS1-quest-system.md`, awaiting Matthew's approval):** the lore folder wins over the text in the game. Ruling 1 in QS1 says which entries of `src/data/lore.json` are kept, which are replaced, and which become the Mad Scholar's accounts; the flavor files lose their first-person voice. Apply it in the 40-entry draft.
+
 ## Goal
 
 A player who never opens `design-docs/` should meet the world's story by playing: on walls and objects in the dungeon, in what enemies and places are called, and in a library that fills up over many runs and is worth opening.

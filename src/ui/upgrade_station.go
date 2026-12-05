@@ -2,10 +2,11 @@ package ui
 
 import (
 	"fmt"
-	"image/color"
+	"image"
+
+	"dungeoneer/ui/skin"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 )
 
@@ -84,39 +85,45 @@ func (u *UpgradeStation) Draw(screen *ebiten.Image) {
 	if !u.Active {
 		return
 	}
-	w, h := u.screenW, u.screenH
+	win, body := listWindow(screen, u.screenW, u.screenH, "Upgrades")
+	drawRemnants(screen, win, u.Remnants)
+	skin.HintsCentered(screen, (win.Min.X+win.Max.X)/2, listFooterY(win), "Up/Down", "Select", "E", "Upgrade", "Esc", "Close")
 
-	bg := ebiten.NewImage(w, h)
-	bg.Fill(color.NRGBA{20, 5, 5, 240})
-	screen.DrawImage(bg, &ebiten.DrawImageOptions{})
-
-	ebitenutil.DebugPrintAt(screen, fmt.Sprintf("UPGRADES   Remnants: %d   [E] Upgrade  [Esc] Close", u.Remnants), 20, 12)
-
-	y := 32
+	const rowH = 50
+	y := body.Min.Y + 4
 	for i, entry := range u.Entries {
-		rowH := 40
-		rowBg := ebiten.NewImage(w-40, rowH-2)
-		if i == u.SelectedIdx {
-			rowBg.Fill(color.NRGBA{80, 40, 20, 200})
-		} else {
-			rowBg.Fill(color.NRGBA{30, 15, 10, 180})
-		}
-		rop := &ebiten.DrawImageOptions{}
-		rop.GeoM.Translate(20, float64(y))
-		screen.DrawImage(rowBg, rop)
-
-		maxedStr := ""
-		costStr := fmt.Sprintf("  Next: %d Remnants", entry.NextCost)
-		if entry.CurrentLevel >= entry.MaxLevel {
-			maxedStr = " [MAX]"
-			costStr = ""
-		}
-		label := fmt.Sprintf("%s (Lv %d/%d)%s%s", entry.Name, entry.CurrentLevel, entry.MaxLevel, maxedStr, costStr)
-		ebitenutil.DebugPrintAt(screen, label, 28, y+4)
-		ebitenutil.DebugPrintAt(screen, entry.Description, 28, y+18)
-		y += rowH
-		if y > h-20 {
+		if y+rowH > body.Max.Y {
 			break
 		}
+		row := image.Rect(body.Min.X, y, body.Max.X, y+rowH-4)
+		selected := i == u.SelectedIdx
+		tx, ty := listRow(screen, row, selected)
+		maxed := entry.CurrentLevel >= entry.MaxLevel
+
+		nameClr := skin.Parchment
+		if selected {
+			nameClr = skin.GoldBright
+		}
+		skin.Text(screen, entry.Name, skin.Bold, tx, ty, nameClr)
+		skin.Text(screen, skin.Fit(entry.Description, skin.Small, row.Dx()-220), skin.Small, tx, ty+19, skin.Dim)
+
+		// Level pips, then the cost.
+		px := row.Max.X - 170
+		for l := 0; l < entry.MaxLevel && l < 10; l++ {
+			c := skin.Alpha(skin.GoldDim, 0.5)
+			if l < entry.CurrentLevel {
+				c = skin.Gold
+			}
+			skin.Diamond(screen, float32(px+l*12), float32(row.Min.Y+row.Dy()/2), 5, c)
+		}
+		switch {
+		case maxed:
+			skin.TextRight(screen, "Complete", skin.Small, row.Max.X-14, ty+9, skin.Good)
+		case entry.CanAfford:
+			skin.TextRight(screen, fmt.Sprintf("%d", entry.NextCost), skin.Bold, row.Max.X-14, ty+8, skin.GoldBright)
+		default:
+			skin.TextRight(screen, fmt.Sprintf("%d", entry.NextCost), skin.Bold, row.Max.X-14, ty+8, skin.Bad)
+		}
+		y += rowH
 	}
 }

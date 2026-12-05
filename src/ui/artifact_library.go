@@ -2,13 +2,13 @@ package ui
 
 import (
 	"dungeoneer/items"
+	"dungeoneer/ui/skin"
+	"image"
 	"image/color"
 	"sort"
 
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/hajimehoshi/ebiten/v2/ebitenutil"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
-	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 // domainColor returns the badge color for an artifact domain.
@@ -21,7 +21,7 @@ func domainColor(domain string) color.RGBA {
 	case "flame":
 		return color.RGBA{220, 80, 40, 255}
 	case "void":
-		return color.RGBA{60, 20, 100, 255}
+		return color.RGBA{150, 70, 220, 255}
 	case "nature":
 		return color.RGBA{60, 160, 80, 255}
 	case "arcane":
@@ -32,7 +32,7 @@ func domainColor(domain string) color.RGBA {
 }
 
 var artifactDomains = []string{"all", "iron", "shadow", "flame", "void", "nature", "arcane"}
-var artifactDomainLabels = []string{"1:All", "2:Iron", "3:Shadow", "4:Flame", "5:Void", "6:Nature", "7:Arcane"}
+var artifactDomainLabels = []string{"All", "Iron", "Shadow", "Flame", "Void", "Nature", "Arcane"}
 
 // artifactEntry is an internal display model for one artifact row.
 type artifactEntry struct {
@@ -155,30 +155,14 @@ func (al *ArtifactLibrary) Update() bool {
 	// Mouse click on list rows.
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
 		mx, my := ebiten.CursorPosition()
-		panelX, panelY, panelW, _ := al.panelBounds()
-		listX := panelX + 8
-		listY := panelY + 70 // below title + tabs
-		rowH := 22
-		col := 2 // two columns
-		colW := (panelW/2 - 16)
-
-		// Check click on list entries (left half panel).
-		for i, _ := range al.entries {
-			vis := i - al.ScrollOffset
-			if vis < 0 || vis >= al.maxVisible() {
-				continue
-			}
-			col0 := vis % col
-			row0 := vis / col
-			ex := listX + col0*colW
-			ey := listY + row0*rowH
-			if mx >= ex && mx < ex+colW && my >= ey && my < ey+rowH {
+		panelX, _, panelW, _ := al.panelBounds()
+		for i := range al.entries {
+			if image.Pt(mx, my).In(al.entryRect(i)) {
 				al.SelectedIdx = i
 				return true
 			}
 		}
 
-		// Click outside panel closes.
 		if mx < panelX || mx > panelX+panelW {
 			al.Close()
 			return true
@@ -189,136 +173,122 @@ func (al *ArtifactLibrary) Update() bool {
 	return true // consume all input while open
 }
 
+const (
+	artLibCols = 2
+	artLibRows = 9
+	artLibRowH = 26
+)
+
 func (al *ArtifactLibrary) clampScroll() {
-	const rowsVisible = 6 // 6 rows × 2 columns = 12 entries
-	vis := al.SelectedIdx / 2 // which row the selection is in
-	if vis < al.ScrollOffset {
-		al.ScrollOffset = vis
+	row := al.SelectedIdx / artLibCols // which row the selection is in
+	if row < al.ScrollOffset {
+		al.ScrollOffset = row
 	}
-	if vis >= al.ScrollOffset+rowsVisible {
-		al.ScrollOffset = vis - rowsVisible + 1
+	if row >= al.ScrollOffset+artLibRows {
+		al.ScrollOffset = row - artLibRows + 1
 	}
 }
 
-func (al *ArtifactLibrary) maxVisible() int { return 12 } // 6 rows × 2 cols
+func (al *ArtifactLibrary) maxVisible() int { return artLibCols * artLibRows }
 
-// panelBounds returns the panel's top-left x, y and w, h.
 func (al *ArtifactLibrary) panelBounds() (int, int, int, int) {
-	w, h := 600, 400
-	x := (al.screenW - w) / 2
-	y := (al.screenH - h) / 2
-	return x, y, w, h
+	r := skin.Centered(al.screenW, al.screenH, 820, 470)
+	return r.Min.X, r.Min.Y, r.Dx(), r.Dy()
 }
 
-// Draw renders the library panel.
+// listArea is the left half of the panel, where the entries are listed.
+func (al *ArtifactLibrary) listArea() image.Rectangle {
+	px, py, pw, ph := al.panelBounds()
+	return image.Rect(px+18, py+skin.TitleBarH+40, px+pw/2-10, py+ph-44)
+}
+
+// entryRect is where entry i is drawn, or an empty rectangle if it is
+// scrolled out of view. Update and Draw both use it.
+func (al *ArtifactLibrary) entryRect(i int) image.Rectangle {
+	vis := i - al.ScrollOffset*artLibCols
+	if vis < 0 || vis >= al.maxVisible() {
+		return image.Rectangle{}
+	}
+	la := al.listArea()
+	colW := la.Dx() / artLibCols
+	x := la.Min.X + (vis%artLibCols)*colW
+	y := la.Min.Y + (vis/artLibCols)*artLibRowH
+	return image.Rect(x, y, x+colW-4, y+artLibRowH-2)
+}
+
+// domainPip draws the small coloured diamond that marks an artifact's domain.
+func domainPip(screen *ebiten.Image, x, y int, c color.RGBA) {
+	skin.Diamond(screen, float32(x), float32(y), 6, color.NRGBA{0, 0, 0, 255})
+	skin.Diamond(screen, float32(x), float32(y), 4.5, color.NRGBA{c.R, c.G, c.B, c.A})
+}
+
+// Draw renders the library overlay.
 func (al *ArtifactLibrary) Draw(screen *ebiten.Image) {
 	if !al.Visible {
 		return
 	}
-
-	// Dim background.
-	vector.DrawFilledRect(screen, 0, 0, float32(al.screenW), float32(al.screenH), color.RGBA{0, 0, 0, 160}, false)
+	skin.Veil(screen, 0.6)
 
 	px, py, pw, ph := al.panelBounds()
-	fpx, fpy, fpw, fph := float32(px), float32(py), float32(pw), float32(ph)
-
-	// Panel background.
-	vector.DrawFilledRect(screen, fpx, fpy, fpw, fph, color.NRGBA{10, 10, 20, 230}, false)
-	vector.StrokeRect(screen, fpx, fpy, fpw, fph, 2, color.RGBA{100, 80, 60, 255}, false)
-
-	// Title.
-	ebitenutil.DebugPrintAt(screen, "ARTIFACT LIBRARY  [Esc] Close", px+pw/2-110, py+8)
+	win := image.Rect(px, py, px+pw, py+ph)
+	skin.PanelTitled(screen, win, "Artifact Library")
 
 	// Domain filter tabs.
-	tabY := py + 26
-	tabW := pw / len(artifactDomainLabels)
+	tabY := py + skin.TitleBarH + 2
+	tabW := (pw - 36) / len(artifactDomainLabels)
 	for i, lbl := range artifactDomainLabels {
-		tx := px + i*tabW
-		active := artifactDomains[i] == al.FilterDomain
-		if active {
-			vector.DrawFilledRect(screen, float32(tx), float32(tabY-2), float32(tabW-2), 18, color.RGBA{80, 60, 30, 200}, false)
-			vector.StrokeRect(screen, float32(tx), float32(tabY-2), float32(tabW-2), 18, 1, color.RGBA{200, 160, 60, 255}, false)
+		tab := image.Rect(px+18+i*tabW, tabY, px+18+(i+1)*tabW-4, tabY+26)
+		clr := skin.Dim
+		if artifactDomains[i] == al.FilterDomain {
+			skin.Inset(screen, tab)
+			skin.Fill(screen, image.Rect(tab.Min.X+1, tab.Max.Y-3, tab.Max.X-1, tab.Max.Y-1), skin.Gold)
+			clr = skin.GoldBright
 		}
-		ebitenutil.DebugPrintAt(screen, lbl, tx+2, tabY)
+		skin.Text(screen, itoa(i+1), skin.Small, tab.Min.X+6, tab.Min.Y+6, skin.Faint)
+		skin.TextCentered(screen, lbl, skin.Label, (tab.Min.X+tab.Max.X)/2+4, tab.Min.Y+4, clr)
 	}
 
-	// Divider.
-	vector.DrawFilledRect(screen, fpx+4, float32(py+48), fpw-8, 1, color.RGBA{80, 80, 80, 200}, false)
-
-	// Left column: entry list (half panel width).
-	listX := px + 8
-	listY := py + 56
-	rowH := 22
-	cols := 2
-	colW := (pw/2 - 12)
-
+	// Entry list (left half).
+	la := al.listArea()
 	for i, e := range al.entries {
-		vis := i - al.ScrollOffset
-		if vis < 0 || vis >= al.maxVisible() {
+		r := al.entryRect(i)
+		if r.Empty() {
 			continue
 		}
-		col := vis % cols
-		row := vis / cols
-		ex := listX + col*colW
-		ey := listY + row*rowH
-
-		// Selection highlight.
 		if i == al.SelectedIdx {
-			vector.DrawFilledRect(screen, float32(ex-2), float32(ey-1), float32(colW-2), float32(rowH-2), color.RGBA{60, 50, 80, 200}, false)
+			skin.SelectRow(screen, r)
 		}
-
-		// Elite gold border on the entry.
+		if !e.owned {
+			domainPip(screen, r.Min.X+12, r.Min.Y+r.Dy()/2, color.RGBA{50, 46, 44, 255})
+			skin.Text(screen, "Undiscovered", skin.Body, r.Min.X+26, r.Min.Y+3, skin.Faint)
+			continue
+		}
+		domainPip(screen, r.Min.X+12, r.Min.Y+r.Dy()/2, domainColor(e.tmpl.ArtifactDomain))
+		nameClr := skin.Parchment
 		if e.tmpl.IsElite {
-			vector.StrokeRect(screen, float32(ex-2), float32(ey-1), float32(colW-2), float32(rowH-2), 1, color.RGBA{255, 200, 60, 180}, false)
+			nameClr = skin.GoldBright
 		}
-
-		nameClr := color.RGBA{220, 210, 200, 255}
-		if !e.owned {
-			nameClr = color.RGBA{80, 80, 80, 180}
-		}
-
-		// Domain badge (small colored square).
-		dc := domainColor(e.tmpl.ArtifactDomain)
-		if !e.owned {
-			dc = color.RGBA{40, 40, 40, 140}
-		}
-		vector.DrawFilledRect(screen, float32(ex), float32(ey+4), 8, 8, dc, false)
-
-		label := e.tmpl.Name
-		if !e.owned {
-			label = "???"
-		}
-		ebitenutil.DebugPrintAt(screen, label, ex+12, ey+2)
-		_ = nameClr // color applied via badge only for now (DebugPrintAt is always white)
+		skin.Text(screen, skin.Fit(e.tmpl.Name, skin.Body, r.Dx()-32), skin.Body, r.Min.X+26, r.Min.Y+3, nameClr)
+	}
+	rowsTotal := (len(al.entries) + artLibCols - 1) / artLibCols
+	if rowsTotal > artLibRows {
+		track := image.Rect(la.Max.X+2, la.Min.Y, la.Max.X+7, la.Min.Y+artLibRows*artLibRowH)
+		skin.Scrollbar(screen, track, float64(al.ScrollOffset)/float64(rowsTotal-artLibRows), float64(artLibRows)/float64(rowsTotal))
 	}
 
-	// Vertical divider between list and detail.
-	midX := px + pw/2
-	vector.DrawFilledRect(screen, float32(midX), float32(py+48), 1, float32(ph-56), color.RGBA{80, 80, 80, 200}, false)
+	// Detail (right half), in a recessed page.
+	page := image.Rect(px+pw/2+12, la.Min.Y-4, px+pw-18, py+ph-44)
+	skin.Inset(screen, page)
+	al.drawDetail(screen, page.Min.X+14, page.Min.Y+12, page.Dx()-28, page.Dy()-24)
 
-	// Right column: detail panel.
-	al.drawDetail(screen, midX+8, py+56, pw/2-16, ph-68)
-
-	// Scroll indicator.
-	if len(al.entries) > al.maxVisible() {
-		total := (len(al.entries) + 1) / cols
-		visible := al.maxVisible() / cols
-		if total > visible {
-			barH := float32(ph-68) * float32(visible) / float32(total)
-			barY := float32(py+56) + float32(ph-68-int(barH))*float32(al.ScrollOffset)/float32(total-visible)
-			vector.DrawFilledRect(screen, float32(px+pw-6), float32(py+56), 4, float32(ph-68), color.RGBA{40, 40, 40, 200}, false)
-			vector.DrawFilledRect(screen, float32(px+pw-6), barY, 4, barH, color.RGBA{160, 140, 100, 255}, false)
-		}
-	}
-
-	// Footer hint.
-	ebitenutil.DebugPrintAt(screen, "[Up/Down] Navigate  [1-7] Filter Domain", px+8, py+ph-14)
+	skin.RulePlain(screen, px+18, py+ph-40, pw-36)
+	skin.HintsCentered(screen, px+pw/2, py+ph-30, "Up/Down", "Browse", "1-7", "Domain", "Esc", "Close")
 }
 
-// drawDetail renders the selected artifact's full detail.
+// drawDetail renders the selected artifact's stats in the detail pane.
 func (al *ArtifactLibrary) drawDetail(screen *ebiten.Image, x, y, w, h int) {
 	if len(al.entries) == 0 {
-		ebitenutil.DebugPrintAt(screen, "(no artifacts)", x, y+10)
+		skin.Text(screen, "No artifacts in this domain.", skin.Body, x, y, skin.Dim)
 		return
 	}
 	if al.SelectedIdx < 0 || al.SelectedIdx >= len(al.entries) {
@@ -326,53 +296,64 @@ func (al *ArtifactLibrary) drawDetail(screen *ebiten.Image, x, y, w, h int) {
 	}
 	e := al.entries[al.SelectedIdx]
 	tmpl := e.tmpl
+	lineH := skin.LineHeight(skin.Body)
+	bottom := y + h
 
 	if !e.owned {
-		ebitenutil.DebugPrintAt(screen, "???", x, y)
-		ebitenutil.DebugPrintAt(screen, "Not yet discovered.", x, y+16)
+		skin.Text(screen, "Undiscovered", skin.Heading, x, y-4, skin.Faint)
+		skin.Text(screen, "Find this artifact in the dungeon to learn what it does.", skin.Small, x, y+26, skin.Dim)
 		return
 	}
 
-	// Name.
-	ebitenutil.DebugPrintAt(screen, tmpl.Name, x, y)
-	y += 16
-
-	// Elite badge.
-	if tmpl.IsElite {
-		ebitenutil.DebugPrintAt(screen, "[ELITE]", x, y)
-		y += 14
+	// Icon, name, domain.
+	tx := x
+	if tmpl.Icon != nil {
+		slot := image.Rect(x, y, x+68, y+68)
+		skin.Slot(screen, slot, skin.Bronze, false)
+		skin.Icon(screen, tmpl.Icon, slot.Inset(6), 1)
+		tx = x + 80
 	}
-
-	// Domain badge.
+	nameClr := skin.Gold
+	if tmpl.IsElite {
+		nameClr = skin.GoldBright
+	}
+	skin.Text(screen, skin.Fit(tmpl.Name, skin.Heading, x+w-tx), skin.Heading, tx, y-2, nameClr)
 	dc := domainColor(tmpl.ArtifactDomain)
-	vector.DrawFilledRect(screen, float32(x), float32(y+2), 8, 8, dc, false)
 	domainName := tmpl.ArtifactDomain
 	if domainName == "" {
 		domainName = "unknown"
 	}
-	ebitenutil.DebugPrintAt(screen, domainName, x+12, y)
-	y += 16
-
-	// Divider.
-	vector.DrawFilledRect(screen, float32(x), float32(y), float32(w), 1, color.RGBA{80, 80, 80, 200}, false)
-	y += 6
-
-	// Grants ability.
-	if tmpl.GrantsAbility != "" {
-		ebitenutil.DebugPrintAt(screen, "Ability: "+tmpl.GrantsAbility, x, y)
-		y += 14
+	domainPip(screen, tx+6, y+34, dc)
+	label := domainName
+	if tmpl.IsElite {
+		label += "  ·  elite"
 	}
+	skin.Text(screen, label, skin.Small, tx+18, y+27, skin.Mix(color.NRGBA{dc.R, dc.G, dc.B, 255}, skin.Parchment, 0.45))
+	if tmpl.Icon != nil {
+		y += 78
+	} else {
+		y += 50
+	}
+	skin.RulePlain(screen, x, y, w)
+	y += 10
 
-	// Description.
-	if tmpl.Description != "" {
-		for _, line := range WrapText(tmpl.Description, w/7) {
-			ebitenutil.DebugPrintAt(screen, line, x, y)
-			y += 13
+	para := func(txt string, clr color.NRGBA) {
+		for _, line := range skin.Wrap(txt, skin.Body, w) {
+			if y+lineH > bottom {
+				return
+			}
+			skin.Text(screen, line, skin.Body, x, y, clr)
+			y += lineH
 		}
-		y += 4
+		y += 5
 	}
 
-	// Effect one-liner.
+	if tmpl.GrantsAbility != "" {
+		para("Grants "+tmpl.GrantsAbility, skin.GoldBright)
+	}
+	if tmpl.Description != "" {
+		para(tmpl.Description, skin.Parchment)
+	}
 	if tmpl.Effect != nil {
 		ef := tmpl.Effect
 		var effLine string
@@ -386,31 +367,18 @@ func (al *ArtifactLibrary) drawDetail(screen *ebiten.Image, x, y, w, h int) {
 		if ef.Trigger != "" && ef.Trigger != "passive" {
 			effLine = formatTrigger(ef.Trigger) + ": " + effLine
 		}
-		ebitenutil.DebugPrintAt(screen, effLine, x, y)
-		y += 14
+		para(effLine, color.NRGBA{200, 180, 255, 255})
 	}
-
-	// Skill synergy: the mark it leaves and the mark it detonates.
 	if syn := SynergyLine(tmpl.ID, tmpl.GrantsAbility); syn != "" {
-		for _, line := range WrapText(syn, w/7) {
-			ebitenutil.DebugPrintAt(screen, line, x, y)
-			y += 13
-		}
+		para(syn, color.NRGBA{255, 190, 110, 255})
 	}
-
-	// Flavor text.
-	if tmpl.FlavorText != "" {
-		y += 4
-		vector.DrawFilledRect(screen, float32(x), float32(y), float32(w), 1, color.RGBA{60, 60, 60, 180}, false)
-		y += 6
-		for _, line := range WrapText(tmpl.FlavorText, w/7) {
-			ebitenutil.DebugPrintAt(screen, line, x, y)
-			y += 13
-		}
+	if tmpl.FlavorText != "" && y+lineH+10 <= bottom {
+		skin.RulePlain(screen, x, y+2, w)
+		y += 10
+		para(tmpl.FlavorText, color.NRGBA{160, 140, 120, 255})
 	}
 }
 
-// itoa is a tiny helper to avoid importing strconv.
 func itoa(n int) string {
 	if n == 0 {
 		return "0"
