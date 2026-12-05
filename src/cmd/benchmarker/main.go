@@ -26,6 +26,7 @@
 //	--iterations <n>     Override every scenario's iteration count.
 //	--duration <sec>     Length of one iteration (default 120).
 //	--leveling           Let the player level up mid-run in every scenario.
+//	--primers            Play every scenario for skill synergies (primer first).
 //	--pack <n>           Enemies attacking at once in every scenario (a wave). Area and chain
 //	                     skills hit the whole wave; a root only holds the enemy being fought.
 //	--ramp <sec>         Raise the enemy floor by one every <sec> seconds in every scenario.
@@ -68,6 +69,7 @@ func run() error {
 	iterations := flag.Int("iterations", 0, "override every scenario's iteration count")
 	duration := flag.Float64("duration", 120, "length of one iteration in seconds")
 	leveling := flag.Bool("leveling", false, "let the player level up mid-run in every scenario")
+	primers := flag.Bool("primers", false, "play every scenario for skill synergies: primers first, detonate when ready")
 	pack := flag.Int("pack", 0, "enemies attacking at once in every scenario")
 	ramp := flag.Float64("ramp", 0, "raise the enemy floor by one every this many seconds in every scenario")
 	floors := flag.String("floors", "", "run every scenario at each floor, e.g. 1-10 or 3,5,8")
@@ -101,8 +103,8 @@ func run() error {
 	if *check && *update {
 		return errors.New("--check and --update-baseline cannot be combined")
 	}
-	if usesBaseline && (*floors != "" || *matrix || *iterations > 0 || *leveling || *trace || *pack > 0 || *ramp > 0) {
-		return errors.New("the baseline covers the scenarios as written; drop --floors, --matrix, --iterations, --leveling, --pack, --ramp and --trace")
+	if usesBaseline && (*floors != "" || *matrix || *iterations > 0 || *leveling || *primers || *trace || *pack > 0 || *ramp > 0) {
+		return errors.New("the baseline covers the scenarios as written; drop --floors, --matrix, --iterations, --leveling, --primers, --pack, --ramp and --trace")
 	}
 	if *pack < 0 || *ramp < 0 {
 		return errors.New("--pack and --ramp must not be negative")
@@ -126,6 +128,9 @@ func run() error {
 	for i := range scenarios {
 		if *iterations > 0 {
 			scenarios[i].Iterations = *iterations
+		}
+		if *primers {
+			scenarios[i].PrimerFirst = true
 		}
 		if *leveling {
 			scenarios[i].Leveling = true

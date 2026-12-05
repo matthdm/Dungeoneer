@@ -16,6 +16,7 @@ type VoidRift struct {
 	age      float64
 	Duration float64
 	Finished bool
+	marked   bool // the ground mark has been handed out
 }
 
 // NewVoidRift creates a rift centered at the given world ground point,

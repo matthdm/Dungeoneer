@@ -375,6 +375,9 @@ func TestResonanceCrystalStacksPerActiveDoT(t *testing.T) {
 	if state.ActiveDoTCount != 1 {
 		t.Fatalf("after burn: ActiveDoTCount = %d, want 1", state.ActiveDoTCount)
 	}
+	// Without this the storm, an arcane skill, would detonate the Burning mark
+	// and end the burn (Overload, synergy_test.go). This test is about stacks.
+	ClearMark(&state)
 	state, _ = eng.Tick(state, []Action{{Type: ActionActivateSkill, SlotIdx: 0}})
 	if state.ActiveDoTCount != 2 {
 		t.Fatalf("after storm: ActiveDoTCount = %d, want 2", state.ActiveDoTCount)

@@ -157,20 +157,20 @@
       "avg_time_alive_sec": 119.99999999999628,
       "median_death_sec": 0,
       "first_death_iteration": -1,
-      "dps": 86.55572500000268,
-      "dps_p10": 86.25000000000398,
-      "dps_p50": 86.25000000000398,
-      "dps_p90": 86.95000000000401,
-      "raw_dps": 94.04440000000292,
-      "overkill_pct": 0.07962914325573878,
-      "kills_per_min": 22.997500000000713,
-      "avg_clear_time_sec": 2.608979236873492,
+      "dps": 88.49282500000275,
+      "dps_p10": 87.06666666667068,
+      "dps_p50": 88.50000000000408,
+      "dps_p90": 89.7416666666708,
+      "raw_dps": 97.64245000000304,
+      "overkill_pct": 0.0937054016977247,
+      "kills_per_min": 23.383500000000726,
+      "avg_clear_time_sec": 2.5659118609274976,
       "avg_damage_taken": 0,
       "damage_taken_per_sec": 0,
       "healing_per_sec": 0,
       "min_hp_pct_avg": 1,
       "min_hp_pct_p05": 1,
-      "streak_avg": 45.995,
+      "streak_avg": 46.767,
       "avg_final_level": 1,
       "skills": {
         "ashbound_chain": {
@@ -179,22 +179,22 @@
         },
         "auto_attack": {
           "casts_per_min": 0,
-          "damage_share": 0.4515417668790828
+          "damage_share": 0.4266946689369072
         },
         "grave_reaper": {
-          "casts_per_min": 3.000000000000093,
-          "damage_share": 0.022824602301003197,
+          "casts_per_min": 2.999500000000093,
+          "damage_share": 0.018139135385646613,
           "blocked_sec": {
-            "target_not_low": 6.557066666666667
+            "target_not_low": 7.1685333333333325
           }
         },
         "ironbreaker_gauntlets": {
           "casts_per_min": 20.00000000000062,
-          "damage_share": 0.14102764432970782
+          "damage_share": 0.1774967819895756
         },
         "shroud_cloak": {
           "casts_per_min": 33.00000000000102,
-          "damage_share": 0.38460598649020616
+          "damage_share": 0.37766941368787055
         }
       }
     },
@@ -536,19 +536,19 @@
       "seed": 0,
       "duration_sec": 120,
       "survival_rate": 0,
-      "avg_time_alive_sec": 20.496666666666506,
+      "avg_time_alive_sec": 20.482666666666507,
       "median_death_sec": 20.01666666666681,
       "first_death_iteration": 0,
-      "dps": 57.7936412424789,
-      "dps_p10": 55.63966691900068,
-      "dps_p50": 57.25228975853414,
-      "dps_p90": 60.849292256452514,
-      "raw_dps": 63.85087006017288,
-      "overkill_pct": 0.09486525104490613,
-      "kills_per_min": 18.488859977232217,
-      "avg_clear_time_sec": 3.2451973823094535,
-      "avg_damage_taken": 180.863,
-      "damage_taken_per_sec": 8.8240201658807,
+      "dps": 59.24907238640848,
+      "dps_p10": 56.253902185222415,
+      "dps_p50": 59.40049958367984,
+      "dps_p90": 61.27176381529136,
+      "raw_dps": 66.63263246973102,
+      "overkill_pct": 0.11080997117555945,
+      "kills_per_min": 19.11079286551245,
+      "avg_clear_time_sec": 3.139587165338214,
+      "avg_damage_taken": 180.921,
+      "damage_taken_per_sec": 8.832883088139633,
       "healing_per_sec": 0,
       "min_hp_pct_avg": 0,
       "min_hp_pct_p05": 0,
@@ -557,19 +557,19 @@
       "skills": {
         "auto_attack": {
           "casts_per_min": 0,
-          "damage_share": 0.5628228473117408
+          "damage_share": 0.5195417850836246
         },
         "ember_mantle": {
           "casts_per_min": 0,
-          "damage_share": 0.0644289058457154
+          "damage_share": 0.05899574728962845
         },
         "ironbreaker_gauntlets": {
-          "casts_per_min": 21.19954464140527,
-          "damage_share": 0.2245814328659091
+          "casts_per_min": 21.193529488348037,
+          "damage_share": 0.273819009722482
         },
         "shroud_cloak": {
-          "casts_per_min": 8.77606114815424,
-          "damage_share": 0.1481668139766347
+          "casts_per_min": 8.782059627652718,
+          "damage_share": 0.147643457904265
         }
       }
     },
@@ -799,6 +799,182 @@
         "shroud_cloak": {
           "casts_per_min": 7.500000000000233,
           "damage_share": 0.18286178002246528
+        }
+      }
+    },
+    {
+      "scenario": "Synergy: Ember Arcanist (Overload) — Floor 5",
+      "floor": 5,
+      "pack": 1,
+      "iterations": 1000,
+      "seed": 0,
+      "duration_sec": 120,
+      "survival_rate": 0,
+      "avg_time_alive_sec": 12.978666666666706,
+      "median_death_sec": 12.016666666666843,
+      "first_death_iteration": 0,
+      "dps": 67.11074583932587,
+      "dps_p10": 63.42449464922586,
+      "dps_p50": 69.81969486823753,
+      "dps_p90": 70.98474341192683,
+      "raw_dps": 73.85435072940187,
+      "overkill_pct": 0.09130951424627894,
+      "kills_per_min": 20.80799260324629,
+      "avg_clear_time_sec": 2.8835073687328827,
+      "avg_damage_taken": 162.003,
+      "damage_taken_per_sec": 12.482252927881614,
+      "healing_per_sec": 0,
+      "min_hp_pct_avg": 0,
+      "min_hp_pct_p05": 0,
+      "streak_avg": 1.002,
+      "avg_final_level": 1,
+      "skills": {
+        "auto_attack": {
+          "casts_per_min": 0,
+          "damage_share": 0.2103241302031669
+        },
+        "fireball": {
+          "casts_per_min": 23.114855146907676,
+          "damage_share": 0.3583928046585106
+        },
+        "lightning": {
+          "casts_per_min": 34.58444627080327,
+          "damage_share": 0.33737118373195196
+        }
+      }
+    },
+    {
+      "scenario": "Synergy: Hex Blade (Rend) — Floor 5",
+      "floor": 5,
+      "pack": 1,
+      "iterations": 1000,
+      "seed": 0,
+      "duration_sec": 120,
+      "survival_rate": 0,
+      "avg_time_alive_sec": 14.508666666666823,
+      "median_death_sec": 14.016666666666943,
+      "first_death_iteration": 0,
+      "dps": 112.62261636722758,
+      "dps_p10": 111.01070154577664,
+      "dps_p50": 111.01070154577664,
+      "dps_p90": 115.25494276794737,
+      "raw_dps": 124.75853512842764,
+      "overkill_pct": 0.0972752585521082,
+      "kills_per_min": 35.40780223314762,
+      "avg_clear_time_sec": 1.6945417737288977,
+      "avg_damage_taken": 181.185,
+      "damage_taken_per_sec": 12.488053117676657,
+      "healing_per_sec": 0,
+      "min_hp_pct_avg": 0,
+      "min_hp_pct_p05": 0,
+      "streak_avg": 2.001,
+      "avg_final_level": 1,
+      "skills": {
+        "auto_attack": {
+          "casts_per_min": 0,
+          "damage_share": 0.2564834602608072
+        },
+        "chaos_ray": {
+          "casts_per_min": 13.431971695078659,
+          "damage_share": 0.10463193480554515
+        },
+        "ironbreaker_gauntlets": {
+          "casts_per_min": 21.69461930799958,
+          "damage_share": 0.11066251979799314
+        },
+        "slash_combo": {
+          "casts_per_min": 103.36166888756036,
+          "damage_share": 0.5282220851356545
+        }
+      }
+    },
+    {
+      "scenario": "Synergy: Storm Collapse (Collapse, pack of 4) — Floor 5",
+      "floor": 5,
+      "pack": 4,
+      "iterations": 1000,
+      "seed": 0,
+      "duration_sec": 120,
+      "survival_rate": 0,
+      "avg_time_alive_sec": 2.5221666666666946,
+      "median_death_sec": 2.5166666666666626,
+      "first_death_iteration": 0,
+      "dps": 194.48992268551953,
+      "dps_p10": 192.7152317880798,
+      "dps_p50": 192.7152317880798,
+      "dps_p90": 195.49668874172218,
+      "raw_dps": 246.4000528645978,
+      "overkill_pct": 0.21067418442318275,
+      "kills_per_min": 23.789070243837706,
+      "avg_clear_time_sec": 2.5221666666666946,
+      "avg_damage_taken": 125.258,
+      "damage_taken_per_sec": 49.66285601004372,
+      "healing_per_sec": 0,
+      "min_hp_pct_avg": 0,
+      "min_hp_pct_p05": 0,
+      "streak_avg": 1,
+      "avg_final_level": 1,
+      "skills": {
+        "auto_attack": {
+          "casts_per_min": 0,
+          "damage_share": 0.08743293050866807
+        },
+        "blood_price": {
+          "casts_per_min": 23.789070243837706,
+          "damage_share": 0.15039467031981343
+        },
+        "chaos_ray": {
+          "casts_per_min": 23.789070243837706,
+          "damage_share": 0.17696152779816365
+        },
+        "lightning": {
+          "casts_per_min": 47.268882574505525,
+          "damage_share": 0.5852108713733548
+        }
+      }
+    },
+    {
+      "scenario": "Synergy: Wildfire Chain (Wildfire, pack of 4) — Floor 5",
+      "floor": 5,
+      "pack": 4,
+      "iterations": 1000,
+      "seed": 0,
+      "duration_sec": 120,
+      "survival_rate": 0,
+      "avg_time_alive_sec": 3.7526666666667556,
+      "median_death_sec": 3.516666666666659,
+      "first_death_iteration": 0,
+      "dps": 147.7957008349583,
+      "dps_p10": 134.68879668049823,
+      "dps_p50": 153.83886255924205,
+      "dps_p90": 157.09543568464764,
+      "raw_dps": 158.87422277491186,
+      "overkill_pct": 0.06973139976048387,
+      "kills_per_min": 16.10055071948798,
+      "avg_clear_time_sec": 3.726580602449608,
+      "avg_damage_taken": 161.954,
+      "damage_taken_per_sec": 43.157043879906595,
+      "healing_per_sec": 0,
+      "min_hp_pct_avg": 0,
+      "min_hp_pct_p05": 0,
+      "streak_avg": 1.002,
+      "avg_final_level": 1,
+      "skills": {
+        "ashbound_chain": {
+          "casts_per_min": 15.988630307336626,
+          "damage_share": 0
+        },
+        "auto_attack": {
+          "casts_per_min": 0,
+          "damage_share": 0.1036262143274411
+        },
+        "fireball": {
+          "casts_per_min": 31.977260614673252,
+          "damage_share": 0.8286725516923055
+        },
+        "void_rift_catalyst": {
+          "casts_per_min": 15.988630307336626,
+          "damage_share": 0.035133458822850634
         }
       }
     },

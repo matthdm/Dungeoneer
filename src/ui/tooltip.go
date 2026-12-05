@@ -112,6 +112,10 @@ func DrawItemTooltip(dst *ebiten.Image, it *items.Item, x, y int) {
 		lines = append(lines, tline{txt, color.RGBA{200, 180, 255, 255}})
 	}
 
+	if syn := SynergyLine(it.ID, it.GrantsAbility); syn != "" {
+		lines = append(lines, tline{syn, color.RGBA{255, 190, 110, 255}})
+	}
+
 	// Show set membership if this item belongs to a set.
 	for _, set := range items.SetRegistry {
 		for _, mid := range set.MemberIDs {

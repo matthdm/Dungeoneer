@@ -1,6 +1,7 @@
 package game
 
 import (
+	"dungeoneer/coords"
 	"dungeoneer/entities"
 	"dungeoneer/tiles"
 	"image/color"
@@ -51,6 +52,12 @@ func (g *Game) collectTileRenderables(scale, cx, cy float64) []Renderable {
 	screenTop := -padding
 	screenRight := float64(g.w)
 	screenBottom := float64(g.h)
+	depth := g.depthOn() && g.depthLevel == g.currentLevel
+	hasBody := g.player != nil && !g.player.IsDead
+	var bodyX, bodyY float64
+	if hasBody {
+		bodyX, bodyY = g.player.BodyX(), g.player.BodyY()
+	}
 	for y := 0; y < g.currentLevel.H; y++ {
 		for x := 0; x < g.currentLevel.W; x++ {
 			tile := g.currentLevel.Tiles[y][x]
@@ -69,11 +76,25 @@ func (g *Game) collectTileRenderables(scale, cx, cy float64) []Renderable {
 				continue
 			}
 			lr, lg, lb := g.tileLight(x, y)
+			// Depth pass: a wall in front of the player is faded, and a wall
+			// with only rock behind it gets a second cell on top.
+			var mask uint8
+			if depth {
+				mask = g.depthMask[y*g.currentLevel.W+x]
+			}
+			fade := mask&maskWall != 0 && hasBody && wallHidesBody(x, y, bodyX, bodyY)
 			for _, s := range tile.Sprites {
 				if isFloorSprite(strings.ToLower(s.ID)) {
+					// A light that lies on the floor (a portal) still glows.
+					if depth && inFOV && isLightProp(s.ID) {
+						out = append(out, g.glowRenderable(x, y, s.ID, scale, cx, cy))
+					}
 					continue
 				}
 				op := g.getDrawOp(xi, yi, scale, cx, cy)
+				if fade {
+					op.ColorScale.ScaleAlpha(nearWallAlpha)
+				}
 				if !inFOV && wasSeen {
 					op.ColorScale.Scale(0.2, 0.2, 0.2, 1.0)
 				} else {
@@ -93,6 +114,20 @@ func (g *Game) collectTileRenderables(scale, cx, cy float64) []Renderable {
 					TileY:       float64(y),
 					DepthWeight: weight,
 				})
+				if mask&maskTall != 0 && strings.Contains(strings.ToLower(s.ID), "wall") {
+					// The upper cell: the same sprite one cell-height up, a
+					// little darker so the wall fades into the dark above.
+					up := g.getDrawOp(xi, yi-float64(g.currentLevel.TileSize/2), scale, cx, cy)
+					up.ColorScale = op.ColorScale
+					up.ColorScale.Scale(0.72, 0.72, 0.78, 1)
+					out = append(out, Renderable{
+						Image: s.Image, Options: up,
+						TileX: float64(x), TileY: float64(y), DepthWeight: weight + 0.01,
+					})
+				}
+				if depth && inFOV && isLightProp(s.ID) {
+					out = append(out, g.glowRenderable(x, y, s.ID, scale, cx, cy))
+				}
 			}
 		}
 	}
@@ -121,7 +156,11 @@ func (g *Game) collectItemDropRenderables(scale, cx, cy float64) []Renderable {
 		op := &ebiten.DrawImageOptions{}
 		op.GeoM.Scale(0.5, 0.5)
 		op.GeoM.Translate(-w/4+ts/2, ts/4-h/4)
-		op.GeoM.Translate(xi, yi)
+		lift := 0.0
+		if d.BornTick > 0 && g.depthOn() {
+			lift = lootLiftPx(g.gameTick - d.BornTick)
+		}
+		op.GeoM.Translate(xi, yi-lift)
 		op.GeoM.Translate(-g.camX, g.camY)
 		op.GeoM.Scale(scale, scale)
 		op.GeoM.Translate(cx, cy)
@@ -258,22 +297,26 @@ func (g *Game) collectPlayerRenderables(scale, cx, cy float64) []Renderable {
 	if g.player == nil || g.player.IsDead {
 		return nil
 	}
-	sx, sy := g.player.Pos().RenderIso(g.currentLevel.TileSize, g.player.BobOffset)
+	ts := g.currentLevel.TileSize
+	out := g.collectGhostRenderables(scale, cx, cy)
+	sx, sy := g.player.Pos().RenderIso(ts, 0)
 	op := &ebiten.DrawImageOptions{}
 	if g.player.IsDashing {
 		op.ColorScale.Scale(1.3, 1.3, 1.3, 1)
 	}
-	b := g.player.Sprite.Bounds()
-	if !g.player.LeftFacing {
-		w := float64(b.Dx())
-		op.GeoM.Scale(-1, 1)
-		op.GeoM.Translate(w, 0)
+	pose := g.player.Anim.Pose()
+	if g.player.IsDashing {
+		// Stretched along the dash, low to the ground.
+		pose.ScaleX += 0.18
+		pose.ScaleY -= 0.10
+		pose.Lean += 0.3 * (g.player.LastMoveDirX - g.player.LastMoveDirY) / math.Sqrt2
 	}
-	op.GeoM.Translate(sx, sy)
+	dx, dy := applyPose(op, g.player.Sprite, pose, ts)
+	op.GeoM.Translate(sx+dx, sy+dy)
 	op.GeoM.Translate(-g.camX, g.camY)
 	op.GeoM.Scale(scale, scale)
 	op.GeoM.Translate(cx, cy)
-	return []Renderable{
+	return append(out, []Renderable{
 		{
 			Image:       g.player.Sprite,
 			Options:     op,
@@ -281,7 +324,33 @@ func (g *Game) collectPlayerRenderables(scale, cx, cy float64) []Renderable {
 			TileY:       g.player.MoveController.InterpY,
 			DepthWeight: 0.5,
 		},
+	}...)
+}
+
+// collectGhostRenderables draws the player's afterimages: the sprite as it
+// was posed, tinted and fading, sorted into the scene like the player.
+func (g *Game) collectGhostRenderables(scale, cx, cy float64) []Renderable {
+	if len(g.ghosts) == 0 {
+		return nil
 	}
+	ts := g.currentLevel.TileSize
+	out := make([]Renderable, 0, len(g.ghosts)+1)
+	for i := range g.ghosts {
+		gh := &g.ghosts[i]
+		k := float32(1 - gh.age/gh.life)
+		sx, sy := coords.WorldPos{X: gh.x, Y: gh.y}.RenderIso(ts, 0)
+		op := &ebiten.DrawImageOptions{}
+		dx, dy := applyPose(op, g.player.Sprite, gh.pose, ts)
+		op.GeoM.Translate(sx+dx, sy+dy)
+		op.GeoM.Translate(-g.camX, g.camY)
+		op.GeoM.Scale(scale, scale)
+		op.GeoM.Translate(cx, cy)
+		a := 0.55 * k
+		op.ColorScale.Scale(gh.r*a, gh.g*a, gh.b*a, a)
+		op.Blend = ebiten.BlendLighter
+		out = append(out, Renderable{Image: g.player.Sprite, Options: op, TileX: gh.x, TileY: gh.y, DepthWeight: 0.45})
+	}
+	return out
 }
 
 func (g *Game) collectMonsterRenderables(scale, cx, cy float64) []Renderable {
@@ -297,23 +366,28 @@ func (g *Game) collectMonsterRenderables(scale, cx, cy float64) []Renderable {
 		if !g.isTileVisible(m.TileX, m.TileY) {
 			continue // monsters only render when actively in FOV, not fog-of-war
 		}
-		x, y := m.Pos().RenderIso(g.currentLevel.TileSize, m.BobOffset)
+		x, y := m.Pos().RenderIso(g.currentLevel.TileSize, 0)
 		op := &ebiten.DrawImageOptions{}
-		if !m.LeftFacing {
-			op.GeoM.Scale(-1, 1)
-			w := float64(m.Sprite.Bounds().Dx())
-			op.GeoM.Translate(w, 0)
+		pose := m.Anim.Pose()
+		if m.IsDead {
+			// Knocked off its feet: it tips over, away from the blow, as it fades.
+			side := 1.0
+			if m.Anim.AimX-m.Anim.AimY > 0 {
+				side = -1
+			}
+			pose.Rock += side * dyingTipRadians * easeOutQuad(1-float64(m.DyingTicks)/30)
 		}
-		op.GeoM.Translate(x, y)
+		dx, dy := applyPose(op, m.Sprite, pose, g.currentLevel.TileSize)
+		if g.depthOn() && !m.IsEcho {
+			y -= monsterLiftPx(m.IsDead, m.DyingTicks, m.FlashTicksLeft)
+		}
+		op.GeoM.Translate(x+dx, y+dy)
 		op.GeoM.Translate(-g.camX, g.camY)
 		op.GeoM.Scale(scale, scale)
 		op.GeoM.Translate(cx, cy)
 		if !m.IsEcho {
 			lr, lg, lb := g.lightAt(m.BodyX(), m.BodyY())
 			op.ColorScale.Scale(lr, lg, lb, 1)
-		}
-		if m.FlashTicksLeft > 0 {
-			op.ColorScale.Scale(1, 1, 1, 0.7)
 		}
 		// Winding up an attack: redden as the strike approaches.
 		if w := float32(m.WindupProgress()); w > 0 {
@@ -353,12 +427,19 @@ func (g *Game) collectNPCRenderables(scale, cx, cy float64) []Renderable {
 		if !g.isTileVisible(n.TileX, n.TileY) {
 			continue
 		}
-		x, y := n.Pos().RenderIso(g.currentLevel.TileSize, n.BobOffset)
 		op := &ebiten.DrawImageOptions{}
-		if !n.LeftFacing {
-			op.GeoM.Scale(-1, 1)
-			w := float64(n.Sprite.Bounds().Dx())
-			op.GeoM.Translate(w, 0)
+		var x, y float64
+		if npcIsAlive(n) {
+			x, y = n.Pos().RenderIso(g.currentLevel.TileSize, 0)
+			dx, dy := applyPose(op, n.Sprite, n.Anim.Pose(), g.currentLevel.TileSize)
+			x, y = x+dx, y+dy
+		} else {
+			x, y = n.Pos().RenderIso(g.currentLevel.TileSize, n.BobOffset)
+			if !n.LeftFacing {
+				op.GeoM.Scale(-1, 1)
+				w := float64(n.Sprite.Bounds().Dx())
+				op.GeoM.Translate(w, 0)
+			}
 		}
 		op.GeoM.Translate(x, y)
 		op.GeoM.Translate(-g.camX, g.camY)

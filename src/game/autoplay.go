@@ -1,6 +1,7 @@
 package game
 
 import (
+	"dungeoneer/combat"
 	"dungeoneer/coords"
 	"dungeoneer/entities"
 	"dungeoneer/inventory"
@@ -46,6 +47,7 @@ type AutoPlay struct {
 	done      bool
 	shotIndex int
 	skillSlot int
+	detSeen   int // detonations logged this run
 	replan    int
 	lastFloor int
 	visited   map[int]bool // room index → visited (Explore)
@@ -197,6 +199,13 @@ func (a *AutoPlay) step(g *Game) {
 		}
 		return
 	}
+	if g.LoreReader != nil && g.LoreReader.Active {
+		if a.tick%60 == 0 {
+			a.logf("read lore %q", g.LoreReader.Title())
+			g.LoreReader.Close()
+		}
+		return
+	}
 	if eventPanelOpen {
 		if a.tick%60 == 0 {
 			g.closeEventPanel()
@@ -246,6 +255,13 @@ func (a *AutoPlay) step(g *Game) {
 		a.ignore = map[*entities.Monster]int{}
 		a.shotDue = true
 		a.logf("entered %s biome %s rooms %d", a.status(g), g.FloorCtx.Biome, len(g.currentLevel.Rooms))
+		lore := 0
+		for _, n := range g.NPCs {
+			if loreObjectEntry(n) != "" {
+				lore++
+			}
+		}
+		a.logf("lore objects on this floor: %d", lore)
 	}
 
 	// Spend level-up points the way a cautious mage would.
@@ -279,7 +295,7 @@ func (a *AutoPlay) step(g *Game) {
 			a.fightIdle = 0
 		}
 		if a.tick%20 == 0 && len(p.SpellSlots) > 0 {
-			a.skillSlot = (a.skillSlot + 1) % len(p.SpellSlots)
+			a.skillSlot = a.nextSkillSlot(g)
 			g.CombatAdapt.HandleSkillActivation(g, a.skillSlot)
 		}
 		return
@@ -424,7 +440,7 @@ func (a *AutoPlay) pickTarget(g *Game) *entities.Monster {
 	var best *entities.Monster
 	bestD := 0.0
 	for _, m := range g.Monsters {
-		if m == nil || m.IsDead || m.Name == "Hero Echo" || a.ignore[m] > a.tick {
+		if m == nil || m.IsDead || m.Doomed() || m.Name == "Hero Echo" || a.ignore[m] > a.tick {
 			continue
 		}
 		if !g.isTileVisible(m.TileX, m.TileY) {
@@ -650,4 +666,58 @@ func absInt(v int) int {
 		return -v
 	}
 	return v
+}
+
+// nextSkillSlot picks the spell-bar slot to press. The bot plays for skill
+// synergies the way a player would: if the target carries a mark and a skill
+// that detonates it is ready, that skill; if it carries none and a ready
+// skill leaves a mark another equipped skill detonates, that primer;
+// otherwise the next slot in turn.
+func (a *AutoPlay) nextSkillSlot(g *Game) int {
+	slots := g.player.SpellSlots
+	next := (a.skillSlot + 1) % len(slots)
+	na, ok := g.CombatAdapt.(*NewCombatAdapter)
+	if !ok || g.TargetedMonster == nil {
+		return next
+	}
+	effect := func(i int) (combat.ArtifactEffect, bool) {
+		eff, ok := combat.ArtifactEffects[artifactIDForAbility(slots[i])]
+		if cd, mapped := na.BarCooldown(i); !ok || eff.IsPassive || !mapped || cd > 0 {
+			return eff, false
+		}
+		return eff, true
+	}
+	mark := g.targetMark()
+	for i := range slots {
+		eff, ready := effect(i)
+		if !ready {
+			continue
+		}
+		if mark != "" {
+			if m, _ := combat.MarkDetonatedBy(eff); m == mark || (mark == combat.MarkExposed && eff.Domain != "shadow") {
+				return i
+			}
+			continue
+		}
+		left := combat.MarkLeftBy(eff)
+		if left == "" {
+			continue
+		}
+		for j := range slots {
+			other, ok := combat.ArtifactEffects[artifactIDForAbility(slots[j])]
+			if m, _ := combat.MarkDetonatedBy(other); ok && j != i && m == left {
+				return i
+			}
+		}
+	}
+	return next
+}
+
+// noteDetonation logs a detonation and asks for a screenshot of the first few.
+func (a *AutoPlay) noteDetonation(ev combat.Event) {
+	a.detSeen++
+	a.logf("detonation %s by %s (%d)", ev.Tag, ev.Source, ev.Value)
+	if a.detSeen <= 6 {
+		a.shotDue = true
+	}
 }

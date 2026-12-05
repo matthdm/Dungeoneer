@@ -390,6 +390,14 @@ func (al *ArtifactLibrary) drawDetail(screen *ebiten.Image, x, y, w, h int) {
 		y += 14
 	}
 
+	// Skill synergy: the mark it leaves and the mark it detonates.
+	if syn := SynergyLine(tmpl.ID, tmpl.GrantsAbility); syn != "" {
+		for _, line := range WrapText(syn, w/7) {
+			ebitenutil.DebugPrintAt(screen, line, x, y)
+			y += 13
+		}
+	}
+
 	// Flavor text.
 	if tmpl.FlavorText != "" {
 		y += 4

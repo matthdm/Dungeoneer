@@ -1,0 +1,42 @@
+{
+  "name": "Synergy: Storm Collapse (Collapse, pack of 4) — Floor 5",
+  "class": "mage",
+  "artifacts": [
+    "lightning",
+    "chaos_ray",
+    "blood_price",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "stats": {
+    "Strength": 4,
+    "Dexterity": 6,
+    "Vitality": 10,
+    "Intelligence": 18,
+    "Luck": 8
+  },
+  "skill_rotation": [
+    "slot_2",
+    "slot_3",
+    "slot_1",
+    "auto",
+    "slot_1",
+    "auto"
+  ],
+  "stat_priority": [
+    "int",
+    "int",
+    "vit"
+  ],
+  "pack": 4,
+  "floor": 5,
+  "biome": "crypt",
+  "enemy_pool": [
+    "melee",
+    "ranged",
+    "elite"
+  ],
+  "iterations": 1000
+}

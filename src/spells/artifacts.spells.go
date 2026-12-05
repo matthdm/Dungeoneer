@@ -26,6 +26,7 @@ type GroundSlam struct {
 	age              float64
 	Duration         float64
 	Finished         bool
+	marked           bool // the ground mark has been handed out
 }
 
 func NewGroundSlam(originX, originY, radius float64) *GroundSlam {
@@ -387,6 +388,7 @@ type ArcaneSurgeNuke struct {
 	age      float64
 	Duration float64
 	Finished bool
+	marked   bool // the ground mark has been handed out
 }
 
 func NewArcaneSurgeNuke(x, y float64) *ArcaneSurgeNuke {
@@ -451,6 +453,7 @@ type BloodPriceStrike struct {
 	age              float64
 	Duration         float64
 	Finished         bool
+	marked           bool // the ground mark has been handed out
 }
 
 func NewBloodPriceStrike(casterX, casterY, targetX, targetY float64) *BloodPriceStrike {

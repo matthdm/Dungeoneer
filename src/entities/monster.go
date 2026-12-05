@@ -26,6 +26,7 @@ type Monster struct {
 	Sprite     *ebiten.Image
 	LeftFacing bool
 	BobOffset  float64
+	Anim       Anim // drawing-only motion; see anim.go
 
 	// Grid position
 	TileX, TileY int
@@ -50,6 +51,9 @@ type Monster struct {
 	Behavior       MonsterBehavior
 	HP             int
 	MaxHP          int
+	// PendingDamage is damage already dealt by the combat engine whose
+	// projectile is still in the air. It comes off HP when the projectile lands.
+	PendingDamage  int
 	Damage         int
 	HitRadius      float64 // combat hit radius in tile units (feet-anchored)
 	AttackRate     int
@@ -107,6 +111,13 @@ func (m *Monster) Pos() coords.WorldPos {
 }
 
 // BodyX returns the cartesian X of the monster's visual/combat body center.
+// Doomed reports whether the projectiles already flying at a living monster
+// will kill it. A doomed monster keeps acting until they land, but is not
+// worth targeting.
+func (m *Monster) Doomed() bool {
+	return !m.IsDead && m.PendingDamage > 0 && m.HP-m.PendingDamage <= 0
+}
+
 func (m *Monster) BodyX() float64 { return m.Pos().BodyCenter().X }
 
 // BodyY returns the cartesian Y of the monster's visual/combat body center.

@@ -28,6 +28,10 @@ type Scenario struct {
 	// the run. Off by default so a result describes the build at the stats the
 	// scenario states, not at whatever it snowballed into.
 	Leveling bool `json:"leveling,omitempty"`
+	// PrimerFirst makes the simulated player use skill synergies on purpose:
+	// detonate a mark the moment a detonator is ready and lay a primer before
+	// pressing its detonator. Off, the rotation is pressed as written, on cooldown.
+	PrimerFirst bool `json:"primer_first,omitempty"`
 	// Distance is how far (tiles) the player stands from the enemy. 0 picks the
 	// class default: melee reach for a knight, casting range for a mage.
 	Distance float64 `json:"distance,omitempty"`

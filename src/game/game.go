@@ -83,6 +83,9 @@ type Game struct {
 	Controls *controls.Controls
 
 	ActiveSpells      []spells.Spell
+	hubSpots          map[string][2]int // where hub people stand; nil on the hand-built hub (camp.game.go)
+	pendingHits       []pendingHit // projectile damage in flight (pending_hits.go)
+	synergyPopups     []synergyPopup // detonation names floating over enemies (synergy.game.go)
 	VoidboundAura     *spells.VoidboundAura // lazily created in drawVoidboundAura; nil until first drawn
 	ActiveSpray       *spells.ArcaneSpray // currently channeled spray (nil if none)
 	sprayManaDrainAcc float64
@@ -144,7 +147,21 @@ type Game struct {
 	// Dynamic lighting (lighting.game.go).
 	lights     []floorLight
 	lightBuf   []float32     // light props' colour per tile this frame, 3 per tile
+	glowBuf     []spells.Glow // this frame's spell lights (reused)
+	groundMarks []groundMark  // fading scorches left by spells on the live level
+	hitStop        int     // updates the world still has to hold (melee.game.go)
+	dashStrikeT    float64 // seconds a swing is still a dash strike
+	dashStrikeUsed bool    // this dash's strike has been thrown
+	autoSwingHit   int     // which sweep the engine's next automatic swing is drawn as
+	ghosts        []ghost // the player's afterimages (dash, blink)
+	dashGhostTick int
 	lightLevel *levels.Level // level the lights were built for
+
+	// Depth pass (depth.game.go).
+	depthLevel  *levels.Level // level depthMask was built for
+	depthMask   []uint8       // per tile: where walls meet floor, props, tall walls
+	shadowVerts []ebiten.Vertex
+	shadowIdx   []uint16
 
 	// Event system (event_room.go)
 	ActiveEvent *EventDef    // set when player enters an event room; nil = no active event
@@ -156,6 +173,8 @@ type Game struct {
 
 	// Phase 4G+ UI
 	LoreLibrary     *ui.LoreLibrary
+	LoreReader      *ui.LoreReader
+	loreQueue       []string // entries unlocked while the reader could not open
 	ArtifactLibrary *ui.ArtifactLibrary
 	ArtifactLoadout *ui.ArtifactLoadout
 	ActiveToast     *ui.Toast
@@ -497,6 +516,7 @@ func NewGame(testLevel, screenshotFile string) (*Game, error) {
 	g.HeroPanel = ui.NewHeroPanel(panelRect, g.player)
 	g.InventoryScreen = ui.NewInventoryScreen()
 	g.LoreLibrary = ui.NewLoreLibrary(640, 480)
+	g.LoreReader = ui.NewLoreReader(640, 480)
 	g.ArtifactLibrary = ui.NewArtifactLibrary(640, 480)
 	g.ArtifactLoadout = ui.NewArtifactLoadout(640, 480)
 	g.Shop = ui.NewShop(640, 480)
@@ -652,7 +672,7 @@ func (g *Game) spawnItemDrop(it *items.Item, x, y int) {
 	if it == nil {
 		return
 	}
-	drop := &entities.ItemDrop{TileX: x, TileY: y, Item: *it}
+	drop := &entities.ItemDrop{TileX: x, TileY: y, Item: *it, BornTick: g.gameTick}
 	g.ItemDrops = append(g.ItemDrops, drop)
 	if g.currentLevel != nil {
 		g.currentLevel.AddEntity(levels.PlacedEntity{
@@ -1093,6 +1113,12 @@ func (g *Game) updatePlaying() error {
 		g.ActiveToast = ui.NewToast(g.pendingToasts[0])
 		g.pendingToasts = g.pendingToasts[1:]
 	}
+	// Lore reader: the game holds still while an entry is being read.
+	g.updateLoreQueue()
+	if g.LoreReader != nil && g.LoreReader.Active {
+		g.LoreReader.Update()
+		return nil
+	}
 	// Lore library input guard: consume all input while open.
 	if g.LoreLibrary != nil && g.LoreLibrary.Active {
 		g.LoreLibrary.Update()
@@ -1140,6 +1166,12 @@ func (g *Game) updatePlaying() error {
 	// choice, and while the screen fades out to the next floor. Monsters used
 	// to keep attacking through all three.
 	if g.worldPaused() {
+		return nil
+	}
+	// Hit-stop: a swing that has just connected holds the world for a few
+	// updates. Input was read above, so nothing pressed now is lost.
+	if g.hitStop > 0 {
+		g.hitStop--
 		return nil
 	}
 
@@ -1385,12 +1417,18 @@ func (g *Game) updatePlaying() error {
 	g.handleHitMarkers()
 	g.handleDamageNumbers()
 	g.handleHealNumbers()
+	g.updateSynergyPopups()
+	g.updateAnims(g.DeltaTime)
+	g.updateDashStrike(g.DeltaTime)
 	return nil
 }
 
 // worldPaused reports whether gameplay should hold still this tick: a dialogue
 // or event panel has the player's attention, or the floor is fading out.
 func (g *Game) worldPaused() bool {
+	if g.LoreReader != nil && g.LoreReader.Active {
+		return true
+	}
 	if g.DialoguePanel != nil && g.DialoguePanel.Active {
 		return true
 	}
@@ -1476,6 +1514,9 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	}
 	if g.LoreLibrary != nil {
 		g.LoreLibrary.Resize(g.w, g.h)
+	}
+	if g.LoreReader != nil {
+		g.LoreReader.Resize(g.w, g.h)
 	}
 	if g.ArtifactLibrary != nil {
 		g.ArtifactLibrary.Resize(g.w, g.h)

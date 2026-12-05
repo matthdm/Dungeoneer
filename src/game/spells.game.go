@@ -108,18 +108,23 @@ func (g *Game) updateSpells() {
 	if g.VoidboundAura != nil {
 		g.VoidboundAura.Update(g.DeltaTime)
 	}
+	g.steerPendingHits()
 	var remaining []spells.Spell
 	for _, sp := range g.ActiveSpells {
 		prevX, prevY := 0.0, 0.0
 		isArcaneBolt := false
+		boltWasFlying := false
 		if ab, ok := sp.(*spells.ArcaneBolt); ok && ab != nil {
 			isArcaneBolt = true
 			prevX, prevY = ab.X, ab.Y
+			boltWasFlying = !ab.Impact
 		}
 
 		sp.Update(g.currentLevel, g.DeltaTime)
+		g.collectGroundMark(sp)
 		if fb, ok := sp.(*spells.Fireball); ok {
-			if !fb.Impact {
+			// A homing fireball lands only on its own target (Fireball.Update).
+			if !fb.Impact && !fb.Homing {
 				if fb.MonsterCast {
 					// Monster-cast fireball: check player collision.
 					if g.player != nil && !g.player.IsDead {
@@ -188,13 +193,19 @@ func (g *Game) updateSpells() {
 			}
 		}
 		if ab, ok := sp.(*spells.ArcaneBolt); ok {
-			g.checkArcaneBoltHits(ab, prevX, prevY, isArcaneBolt)
+			if !ab.Homing {
+				g.checkArcaneBoltHits(ab, prevX, prevY, isArcaneBolt)
+			} else if boltWasFlying && ab.Impact && spells.OnSpellImpact != nil {
+				spells.OnSpellImpact(ab.X, ab.Y, "arcane_bolt")
+			}
 		}
 		if !sp.IsFinished() {
 			remaining = append(remaining, sp)
 		}
 	}
 	g.ActiveSpells = remaining
+	g.resolvePendingHits(false)
+	g.updateGroundMarks(g.DeltaTime)
 	g.updateChanneledSpray()
 }
 
@@ -267,6 +278,12 @@ func (g *Game) updateChanneledSpray() {
 				continue
 			}
 			if spray.IsInCone(m.BodyX(), m.BodyY()) {
+				// The spray runs outside the combat engine; tell it the target
+				// was hit so the spray detonates and leaves marks like any
+				// other arcane skill.
+				if m == g.TargetedMonster {
+					g.noteExternalHit("arcane_spray", spray.Info.Damage)
+				}
 				if m.TakeDamage(spray.Info.Damage, &g.HitMarkers, &g.DamageNumbers) {
 					g.handleMonsterDeath(m)
 				}
@@ -293,6 +310,7 @@ func (g *Game) applyFireballDamage(fb *spells.Fireball, cx, cy int) {
 		fb.ImpactImg = g.spriteSheet.FireBurst3
 		mult = 4.0
 	}
+	fb.BurstRadius = float64(radius) + 0.5 // the blast square's half-width
 
 	dmg := int(float64(fb.Info.Damage) * mult)
 	for _, m := range g.Monsters {
@@ -435,6 +453,7 @@ func (g *Game) castSpellSlot(index int) {
 	}
 
 	if cast {
+		g.player.Anim.Casting()
 		g.player.Mana -= cost
 		if g.BehaviorTracker != nil {
 			g.BehaviorTracker.RecordSpellCast(abilityID)
@@ -486,10 +505,7 @@ func (g *Game) handleSlashCombo(tx, ty float64) {
 	by := g.player.BodyY()
 	dirAngle := math.Atan2(ty-by, tx-bx)
 
-	hit := g.player.ComboHit
-	if hit > 2 {
-		hit = 0
-	}
+	hit := g.nextSlashHit()
 
 	info := spells.SpellInfo{
 		Name: "slash_combo", Level: 1,
@@ -504,15 +520,24 @@ func (g *Game) handleSlashCombo(tx, ty float64) {
 
 	slash := spells.NewSlashArc(info, bx, by, dirAngle, hit)
 	g.ActiveSpells = append(g.ActiveSpells, slash)
-	g.applySlashDamage(slash)
+	struck, kills := g.applySlashDamage(slash)
+	g.swingFeel(slash, struck, kills)
 
-	// Advance combo.
-	g.player.ComboHit = (hit + 1) % 3
+	// Advance the combo. A dash strike opens one: the next swing is the
+	// second hit.
+	if hit == spells.SlashThrust {
+		g.dashStrikeT, g.dashStrikeUsed = 0, true
+		g.player.ComboHit = 1
+	} else {
+		g.player.ComboHit = (hit + 1) % 3
+	}
 	g.player.ComboTimer = 0.5
 	g.player.AttackTick = 0
 }
 
-func (g *Game) applySlashDamage(slash *spells.SlashArc) {
+// applySlashDamage deals a swing's damage to every monster in its arc. It
+// returns the monsters it hit and how many of them it killed.
+func (g *Game) applySlashDamage(slash *spells.SlashArc) (struck []*entities.Monster, kills int) {
 	dmg := int(float64(slash.Info.Damage) * spells.SlashComboHits[slash.ComboHit].DamageMult)
 	critMult, isCrit := items.EvalOnHitCrit(g.player.Equipment)
 	if isCrit {
@@ -523,14 +548,18 @@ func (g *Game) applySlashDamage(slash *spells.SlashArc) {
 			continue
 		}
 		if slash.IsInArc(m.BodyX(), m.BodyY()) {
+			slash.HitTargets = append(slash.HitTargets, spells.Point{X: m.BodyX(), Y: m.BodyY()})
+			struck = append(struck, m)
 			if m.TakeDamage(dmg, &g.HitMarkers, &g.DamageNumbers) {
+				kills++
 				g.handleMonsterDeath(m)
 			}
 			if spells.OnSpellImpact != nil {
-				spells.OnSpellImpact(m.BodyX(), m.BodyY(), "arcane")
+				spells.OnSpellImpact(m.BodyX(), m.BodyY(), "iron")
 			}
 		}
 	}
+	return struck, kills
 }
 
 func (g *Game) handleArcaneBolt(tx, ty float64) {
@@ -555,6 +584,8 @@ func (g *Game) handleArcaneBolt(tx, ty float64) {
 	by := g.player.BodyY()
 	bolt := spells.NewArcaneBolt(info, bx, by, tx, ty)
 	g.ActiveSpells = append(g.ActiveSpells, bolt)
+	g.player.Anim.Casting()
+	g.faceToward(tx-bx, ty-by)
 }
 
 func (g *Game) handleBasicMelee(cx, cy int) {
@@ -643,17 +674,22 @@ func (g *Game) checkArcaneBoltHits(ab *spells.ArcaneBolt, prevX, prevY float64, 
 
 // handleBlink teleports the player toward a world ground point, stopping at
 // walls.
-func (g *Game) handleBlink(toward coords.WorldPos) {
+// handleBlink blinks the player toward a world point. It reports whether the
+// player moved; a blink that has nowhere to go costs nothing.
+func (g *Game) handleBlink(toward coords.WorldPos) bool {
 	if g.player == nil || g.currentLevel == nil {
-		return
+		return false
 	}
 	from := g.player.Pos().BodyCenter()
 	dest, ok := g.blinkDestination(from, toward)
 	if !ok {
-		return
+		return false
 	}
+	g.blinkGhosts(from, dest)
 	g.teleportPlayerBodyTo(dest)
+	g.player.Anim.Casting()
 	g.ActiveSpells = append(g.ActiveSpells, spells.NewBlinkEffect(from.X, from.Y, dest.X, dest.Y))
+	return true
 }
 
 func (g *Game) tryCastFireball(casterX, casterY, targetX, targetY float64, c *spells.Caster) bool {

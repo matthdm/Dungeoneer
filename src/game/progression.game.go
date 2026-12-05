@@ -1,11 +1,11 @@
 package game
 
 import (
-	"fmt"
 	"dungeoneer/audio"
 	"dungeoneer/entities"
 	"dungeoneer/items"
 	"dungeoneer/progression"
+	"fmt"
 	"math/rand/v2"
 )
 
@@ -216,8 +216,9 @@ func (g *Game) rollAndDropLoot(m *entities.Monster) {
 func (g *Game) spawnDrop(m *entities.Monster, tmpl *items.ItemTemplate, count int) {
 	it := &items.Item{ItemTemplate: tmpl, Count: count}
 	g.ItemDrops = append(g.ItemDrops, &entities.ItemDrop{
-		TileX: m.TileX,
-		TileY: m.TileY,
-		Item:  *it,
+		TileX:    m.TileX,
+		TileY:    m.TileY,
+		Item:     *it,
+		BornTick: g.gameTick,
 	})
 }

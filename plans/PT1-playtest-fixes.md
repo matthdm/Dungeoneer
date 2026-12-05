@@ -51,7 +51,7 @@ Tests: `src/game/playtest_fixes_test.go`. `go test ./...`, the wasm build and `b
 - **Artifact acquisition is my choice, not a documented design.** Starters owned from the start, the rest discovered by picking them up. Change `StarterArtifacts` / `discoverArtifact` if the intent was different (shop, quest rewards).
 - **Difficulty is now probably too low.** Before the healing change the bot died on floors 4, 4 and 2; after it, it wins or reaches floor 7 having taken very little damage. The bot never dodges but aims perfectly from 8 tiles. `floorRestHealPct` (hub.go) and `levelUpHealPct` (progression.game.go) are the two knobs; enemy damage/HP is the other.
 - Not checked by a human: boss camera return, door E/bump feel, the loadout screen with the starter artifacts.
-- Seen, not fixed: the player is hidden behind walls in the iso view; the kill-streak label overlaps its bar; audio is still a stub (the game is silent); locked doors unlock for free.
+- Fixed since (VP1 Phase 1, 2026-12-04): walls in front of the player are faded. Seen, not fixed: the kill-streak label overlaps its bar; audio is still a stub (the game is silent); locked doors unlock for free.
 
 ## Progress log — 2026-12-04, second pass (Matthew's feedback on the bot)
 
@@ -61,6 +61,28 @@ Tests: `src/game/playtest_fixes_test.go`. `go test ./...`, the wasm build and `b
 - **Combat finding (not fixed): there is no pressure on a ranged build.** Three builds (starter, tank, nuker) each took 0–78 damage over three floors. The mage attacks from 8 tiles and moves at 4 tiles/s; regular enemies move at about 2 tiles/s and wind up before every hit, so they rarely arrive. The benchmarker's "continuous enemy pressure" does not exist in the real game. Until enemies can close, shoot back or force movement, build choices cannot matter. This is the first thing to fix in the combat/build work (it overlaps the undrafted AI2 tactics plan).
 - **2026-12-04, later session:** the pressure finding above, level decoration and torch lighting, and stair side rooms are done in `FP1-fun-pass.md` (unplaytested). Still not started: skill synergies, spell and menu polish, lore in the game, a reworked generator.
 - Requested by Matthew and **not started** (as of the second pass; see the line above for what has since been done): combat and build-system fun pass, spell and menu visual polish, putting the written lore into the game, staircases leading to side rooms (loot, encounters, quest or lore), level decoration and dynamic torch lighting, a reworked level generator. Each needs its own plan.
+
+## Progress log — 2026-12-04, third pass (fireball damage before impact)
+
+**Matthew's report:** a targeted enemy took a fireball's damage the moment it was cast, often died, and the fireball flew on and exploded on a far wall.
+
+**Cause:** the combat engine deals damage the tick a skill fires; the projectile was a separate, straight-flying visual. Same for `arcane_bolt`, the mage's auto-attack.
+
+**Fix (no change to `src/combat/` or the benchmarker):**
+
+- `spells.Fireball` and `spells.ArcaneBolt` have a homing mode (`HomeOn`, the `spells.Homer` interface). A homing projectile steers to a destination, ignores walls and other bodies, and lands exactly on it. `spawnSkillVisual` turns it on whenever the cast has a target. Untargeted casts fly straight as before.
+- New `src/game/pending_hits.go`. In `NewCombatAdapter.ProcessTick`, an `EventDamageDealt` that belongs to a projectile (a skill with `IsProjectile`, or the untagged auto-attack right after `EventAutoAttack`) is queued against the projectile spawned for it, not applied. `updateSpells` points each projectile at its target's `BodyCenter()` every tick (a dead target keeps its last position) and applies the hit, its death handling and its AoE/chain splash when the projectile lands, or after 90 ticks if it never does.
+- `Monster.PendingDamage` holds the queued amount; the engine is fed `HP - PendingDamage`. `Monster.Doomed()` is true when the hits in flight will kill. A doomed monster is dropped as the target at once, the engine's heal-on-kill is applied at once, and no target picker (click, nearest, auto-acquire, the bot) will choose it. It keeps acting until the projectile arrives.
+- `swapVaultSide` lands every pending hit before the swap. A new floor and the return to the hub drop them (the monsters are discarded) and now also clear `ActiveSpells`.
+- The AoE/chain code moved unchanged from the event loop into `applyEngineSplash`. A queued hit splashes around where the monster is when the projectile lands, not where it was at cast.
+
+**Also done: the homing fireball arcs** (VP1 item 1.6). `Fireball.ArcLift`: sprite lifted by `sin(pi * progress)` times up to 14 px (3 px per tile of throw), shadow left on the floor. Only the homing fireball arcs, because it cannot miss. Enemy projectiles, untargeted casts and arcane bolts stay flat.
+
+**Verified:** new tests `spells/homing_test.go` (reaches a moving target; lands on the last position and never passes it; only a homing fireball arcs) and `game/pending_hits_test.go` (HP unchanged until landing, applied once, `PendingDamage` back to zero, lethal pending hit drops the target, fallback timer, flush on vault swap, hit on an already dead monster). `go build ./...`, `go test ./...`, wasm build, `benchmarker --check` (unchanged) pass. One bot run, starter mage, floors 1–4, 57 kills: 67 projectile hits were queued and every one landed with its projectile after 5–28 ticks; none needed the fallback; 6 arrived at a monster something else had already killed.
+
+**Not verified:** nobody has watched it. The arc and the feel of the delay (up to about half a second at full range) are unseen. Kill count, heal-on-kill and kill streak were not compared number for number with a run before the change.
+
+**Known consequences, for Matthew to judge:** the mage's damage now arrives up to half a second later than the benchmarker assumes, and a monster that is already doomed can still land a hit. A homing projectile passes through walls if its target steps behind one after the cast (line of sight is still required to cast).
 
 ## Bug report — the bot stops moving (opened 2026-12-04, partly resolved)
 

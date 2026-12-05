@@ -11,6 +11,11 @@ type Grapple struct {
 	MaxDistance float64
 	Speed       float64
 	Delay       float64 // delay before pull starts
+
+	// For drawing only.
+	Age         float64 // seconds since the hook was thrown
+	LatchAge    float64 // seconds since the hook bit into a wall; 0 while it flies
+	JustLatched bool    // set when the hook bites; the game clears it once it has reacted
 }
 
 // Vec2 is a simple 2D vector in tile coordinates.

@@ -14,6 +14,9 @@ type ItemDrop struct {
 	Dropped bool
 	TileX, TileY int
 	Item         items.Item
+	// BornTick is the game tick the drop appeared on, for the pop it is drawn
+	// with. Zero (a drop that was always there) draws at rest.
+	BornTick int
 }
 
 // Draw renders the item's icon at its tile position.

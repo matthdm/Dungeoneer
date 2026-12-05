@@ -197,6 +197,9 @@ var ArtifactEffects = map[string]ArtifactEffect{
 	"fireball": {
 		Cooldown: 3.0, Domain: "flame", IsProjectile: true, AOERadius: 2.0,
 		SpellDamageBase: 25, SpellDamagePerINT: 2.0, ManaCost: 8, CastRange: 8.0,
+		// The burn is what makes fireball a primer (Burning) and what Wildfire
+		// doubles. Added with the synergy system (SY1).
+		BurnDPS: 6, BurnDurationSec: 4.0,
 	},
 	"arcane_bolt": {
 		Cooldown: 0.8, Domain: "arcane", IsProjectile: true,

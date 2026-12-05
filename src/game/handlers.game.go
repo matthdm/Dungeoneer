@@ -555,6 +555,7 @@ func (g *Game) handleGrapple() {
 	if g.player == nil {
 		return
 	}
+	g.noteGrappleLatch()
 	if g.isActionJustPressed(controls.ActionGrapple) {
 		if g.player.IsAbilityLocked("grapple") {
 			return
@@ -587,9 +588,8 @@ func (g *Game) handleDash() {
 			return
 		}
 		blinkInfo := spells.SpellInfo{Name: "blink", Cooldown: 2.0}
-		if g.player.Caster.Ready(blinkInfo) {
+		if g.player.Caster.Ready(blinkInfo) && g.handleBlink(g.cursorGround()) {
 			g.player.Caster.PutOnCooldown(blinkInfo)
-			g.handleBlink(g.cursorGround())
 		}
 		return
 	}
@@ -617,7 +617,11 @@ func (g *Game) handleDash() {
 			dirX = g.player.LastMoveDirX
 			dirY = g.player.LastMoveDirY
 		}
+		wasDashing := g.player.IsDashing
 		g.player.StartDash(dirX, dirY)
+		if g.player.IsDashing && !wasDashing {
+			g.ActiveSpells = append(g.ActiveSpells, spells.NewDashBurst(g.player.BodyX(), g.player.BodyY(), g.player.LastMoveDirX, g.player.LastMoveDirY))
+		}
 	}
 }
 

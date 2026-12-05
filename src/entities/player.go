@@ -61,6 +61,7 @@ type Player struct {
 	PathPreview []pathing.PathNode
 	TickCount   int
 	BobOffset   float64
+	Anim        Anim // drawing-only motion; see anim.go
 
 	HP, MaxHP  int
 	Damage     int
@@ -474,6 +475,9 @@ func (p *Player) StartGrapple(tx, ty float64) {
 	p.Grapple.HookPos = p.Grapple.StartPos
 	p.Grapple.TargetTile = Vec2{tx, ty}
 	p.Grapple.Delay = constants.GrappleDelay
+	p.Grapple.Age = 0
+	p.Grapple.LatchAge = 0
+	p.Grapple.JustLatched = false
 }
 
 func (p *Player) CancelGrapple() {
@@ -488,6 +492,7 @@ func (p *Player) updateGrapple(level *levels.Level, dt float64) {
 	if !g.Active {
 		return
 	}
+	g.Age += dt
 
 	if g.Hooking {
 		// Extend the hook toward the highlighted tile but do not stop there.
@@ -515,9 +520,11 @@ func (p *Player) updateGrapple(level *levels.Level, dt float64) {
 		if !level.IsWalkable(tx, ty) {
 			g.Hooking = false
 			g.Pulling = true
+			g.JustLatched = true
 			g.HookPos = Vec2{float64(tx), float64(ty)}
 		}
 	} else if g.Pulling {
+		g.LatchAge += dt
 		if g.Delay > 0 {
 			g.Delay -= dt
 		}

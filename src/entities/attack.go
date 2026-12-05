@@ -208,3 +208,15 @@ func (m *Monster) strike(p *Player) {
 		})
 	}
 }
+
+// Stagger knocks a monster out of an attack it is winding up: the attack is
+// lost and the monster spends its recovery before it can start another. It
+// reports whether an attack was interrupted. Elites, bosses and echoes are
+// not staggered.
+func (m *Monster) Stagger() bool {
+	if m.IsDead || !m.telegraphs() || m.Role == "elite" || m.AttackState.Phase != AttackWindup {
+		return false
+	}
+	m.AttackState.Phase, m.AttackState.Ticks, m.AttackState.fresh = AttackRecover, 0, false
+	return true
+}

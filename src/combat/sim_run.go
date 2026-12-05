@@ -274,7 +274,11 @@ func splashCount(eff ArtifactEffect, others int) int {
 // knows about one target, so kills made here apply the streak and on-kill
 // passives the engine would have applied.
 func (r *simRun) splash(ev Event) {
-	n := splashCount(ArtifactEffects[ev.Tag], len(r.others))
+	r.splashOnto(ev, splashCount(ArtifactEffects[ev.Tag], len(r.others)))
+}
+
+// splashOnto deals ev.Value to the first n other enemies of the wave.
+func (r *simRun) splashOnto(ev Event, n int) {
 	st := &r.state
 	for i := range n {
 		m := &r.others[i]
@@ -340,6 +344,9 @@ func (r *simRun) step() bool {
 			slot = parseSlotIdx(entry)
 		}
 	}
+	if r.s.PrimerFirst {
+		slot = r.synergySlot(slot)
+	}
 	ready, short := false, false
 	if slot >= 0 && slot < maxArtifactSlots && st.EquippedArtifacts[slot] != "" {
 		actions = []Action{{Type: ActionActivateSkill, SlotIdx: slot}}
@@ -398,6 +405,12 @@ func (r *simRun) step() bool {
 			if ev.Value < 0 { // negative = heal
 				r.stats.healed += -ev.Value
 				r.logf("healed %d (player %d/%d)", -ev.Value, st.PlayerHP, st.PlayerMaxHP)
+			}
+		case EventDetonation:
+			r.logf("%s by %s (%d)", ev.Tag, ev.Source, ev.Value)
+			// Collapse and Wildfire reach the rest of the wave.
+			if ev.Radius > 0 && ev.Value > 0 && len(r.others) > 0 {
+				r.splashOnto(Event{Value: ev.Value, Tag: ev.Tag}, len(r.others))
 			}
 		case EventSkillFired:
 			fired = true
@@ -605,4 +618,61 @@ func Simulate(scenario Scenario, opts SimOptions) SimResult {
 	}
 
 	return aggregate(scenario, opts.Seed, duration, runs, totals)
+}
+
+// synergySlot is the PrimerFirst policy: given the slot the rotation would
+// press this tick (-1 for none), it returns the slot a player who plays for
+// detonations presses instead.
+func (r *simRun) synergySlot(rotSlot int) int {
+	st := &r.state
+	if !st.HasTarget || st.TargetIsDead {
+		return rotSlot
+	}
+	active := func(i int) (ArtifactEffect, bool) {
+		if i < 0 || i >= maxArtifactSlots {
+			return ArtifactEffect{}, false
+		}
+		eff, ok := ArtifactEffects[st.EquippedArtifacts[i]]
+		return eff, ok && !eff.IsPassive
+	}
+	usable := func(i int) bool {
+		eff, ok := active(i)
+		if !ok || st.ArtifactCooldowns[i] > 0 || manaShort(st, eff) {
+			return false
+		}
+		_, fail := checkCast(st, st.EquippedArtifacts[i], eff)
+		return fail == ""
+	}
+	mark := ""
+	if st.MarkTimer > 0 {
+		mark = st.TargetMark
+	}
+
+	// 1. A mark is up and a detonator is ready: detonate.
+	if mark != "" {
+		for i := range maxArtifactSlots {
+			if eff, ok := active(i); ok && usable(i) && detonationFor(mark, eff.Domain) != "" {
+				return i
+			}
+		}
+	}
+	eff, ok := active(rotSlot)
+	if !ok || !usable(rotSlot) {
+		return rotSlot
+	}
+	// 2. No mark, and the rotation wants a detonator: lay its primer first.
+	// (The policy only reorders presses. Holding a skill back to protect a
+	// mark cost more damage than the detonation returned.)
+	if mark == "" {
+		for i := range maxArtifactSlots {
+			p, ok := active(i)
+			if !ok || i == rotSlot || !usable(i) {
+				continue
+			}
+			if left := MarkLeftBy(p); left != "" && detonationFor(left, eff.Domain) != "" {
+				return i
+			}
+		}
+	}
+	return rotSlot
 }

@@ -7,8 +7,8 @@ import (
 	"dungeoneer/entities"
 	"dungeoneer/items"
 	"dungeoneer/pathing"
+	"dungeoneer/spells"
 	"math"
-	"sort"
 )
 
 // NewCombatAdapter routes to the src/combat engine.
@@ -25,6 +25,8 @@ type NewCombatAdapter struct {
 
 	burnParticleTimer float64 // seconds until next burn particle burst on target
 	approachCooldown  int     // ticks until the walk-to-target path may be re-planned
+
+	markTarget *entities.Monster // the monster the engine's synergy mark is on
 }
 
 // BarCooldown returns the engine cooldown remaining for a spell-bar slot, and
@@ -62,7 +64,7 @@ func (a *NewCombatAdapter) HandleTargetSelect(g *Game, worldX, worldY float64) {
 	var best *entities.Monster
 	bestDist := clickRadiusSq
 	for _, m := range g.Monsters {
-		if m == nil || m.IsDead {
+		if m == nil || m.IsDead || m.Doomed() {
 			continue
 		}
 		dx := m.BodyX() - worldX
@@ -91,7 +93,7 @@ func (a *NewCombatAdapter) HandleTargetNearest(g *Game) {
 	var best *entities.Monster
 	bestDistSq := -1.0
 	for _, m := range g.Monsters {
-		if m == nil || m.IsDead {
+		if m == nil || m.IsDead || m.Doomed() {
 			continue
 		}
 		// Only what is on screen and in view: the old nearest-by-distance pick
@@ -152,14 +154,14 @@ func (a *NewCombatAdapter) HandleSkillActivation(g *Game, slotIdx int) {
 	}
 	// Casting with no target auto-acquires the monster nearest the cursor so
 	// spells thrown into a pack still connect (within a generous 4-tile radius).
-	if g.TargetedMonster == nil || g.TargetedMonster.IsDead {
+	if g.TargetedMonster == nil || g.TargetedMonster.IsDead || g.TargetedMonster.Doomed() {
 		const acquireRadiusSq = 4.0 * 4.0
 		aim := g.cursorAim()
 		cx, cy := aim.X, aim.Y
 		var best *entities.Monster
 		bestDist := acquireRadiusSq
 		for _, m := range g.Monsters {
-			if m == nil || m.IsDead {
+			if m == nil || m.IsDead || m.Doomed() {
 				continue
 			}
 			dx := m.BodyX() - cx
@@ -296,7 +298,7 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 	// 1. Target bookkeeping. The engine ticks every frame — with or without a
 	// target — so cooldowns, shadow/root/burn timers, and queued skill presses
 	// keep working between fights (they used to freeze out of combat).
-	if g.TargetedMonster == nil || g.TargetedMonster.IsDead {
+	if g.TargetedMonster == nil || g.TargetedMonster.IsDead || g.TargetedMonster.Doomed() {
 		g.TargetedMonster = nil
 		g.IsAutoAttacking = false
 		// Clear root on all monsters when there is no target.
@@ -307,6 +309,12 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 		}
 	}
 	m := g.TargetedMonster
+	// A synergy mark belongs to one monster: it does not follow the player to
+	// a new target.
+	if m != a.markTarget {
+		combat.ClearMark(&a.combatState)
+		a.markTarget = m
+	}
 
 	// 2. Determine attack range and interval for this class.
 	attackRange := 1.5 // knight default (tile units)
@@ -404,7 +412,7 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 	a.combatState.DeltaTime = dt
 	if m != nil {
 		a.combatState.HasTarget = true
-		a.combatState.TargetHP = m.HP
+		a.combatState.TargetHP = m.HP - m.PendingDamage // projectiles in flight count
 		a.combatState.TargetMaxHP = m.MaxHP
 		a.combatState.TargetX = mx
 		a.combatState.TargetY = my
@@ -494,11 +502,26 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 
 	// 6. Consume events — drive game-layer effects.
 	totalHPSpent := 0 // sum of EventHPSpent values this tick (blood_price, etc.)
+	// lastProj is the homing projectile spawned by the latest EventSkillFired
+	// or EventAutoAttack; the engine emits its EventDamageDealt right after.
+	var lastProj spells.Homer
 	for _, ev := range events {
 		switch ev.Type {
 		case combat.EventDamageDealt:
-			killed := m != nil && !m.IsDead && m.TakeDamage(ev.Value, &g.HitMarkers, &g.DamageNumbers)
-			if killed {
+			// A projectile's damage waits for the projectile (pending_hits.go).
+			// Everything else lands now.
+			queued := false
+			if m != nil && !m.IsDead && lastProj != nil && isProjectileDamage(ev.Tag) {
+				g.queueProjectileHit(m, ev.Value, ev.Tag, lastProj)
+				lastProj = nil
+				queued = true
+			}
+			killed := !queued && m != nil && !m.IsDead && m.TakeDamage(ev.Value, &g.HitMarkers, &g.DamageNumbers)
+			// A doomed target is dead as far as the engine is concerned: it has
+			// already recorded the kill, so settle the kill's effects on the
+			// player now and stop attacking. The monster's own death waits for
+			// the projectile.
+			if killed || (m != nil && m.Doomed()) {
 				// Heal-on-kill: engine tracks it internally but game-layer HP is authoritative.
 				// Apply any heal the engine computed before we clear the target.
 				if a.combatState.PlayerHP > g.player.HP {
@@ -507,67 +530,19 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 						g.player.Heal(healAmt)
 					}
 				}
-				g.handleMonsterDeath(m)
+				if killed {
+					g.handleMonsterDeath(m)
+				}
 				g.TargetedMonster = nil
 				g.IsAutoAttacking = false
 				a.combatState.HasTarget = false
 				a.combatState.IsAutoAttacking = false
 				a.combatState.TargetIsDead = true
 			}
-			// AoE + chain splash: apply the same damage value to nearby monsters.
-			if ev.Tag != "" && ev.Value > 0 && m != nil {
-				if eff, ok := combat.ArtifactEffects[ev.Tag]; ok {
-					// Area-of-effect: all monsters within radius.
-					aoeRadius := eff.AOERadius
-					if aoeRadius == 0 && eff.IsAOEField {
-						aoeRadius = 2.5
-					}
-					if aoeRadius > 0 {
-						for _, other := range g.Monsters {
-							if other == nil || other.IsDead || other == m {
-								continue
-							}
-							dx := other.BodyX() - mx
-							dy := other.BodyY() - my
-							if math.Sqrt(dx*dx+dy*dy) <= aoeRadius {
-								if other.TakeDamage(ev.Value, &g.HitMarkers, &g.DamageNumbers) {
-									g.handleMonsterDeath(other)
-								}
-							}
-						}
-					}
-					// Chain lightning: jump to nearest N monsters within chain range.
-					if eff.IsChain && eff.ChainCount > 0 {
-						type distMon struct {
-							dist float64
-							mon  *entities.Monster
-						}
-						var candidates []distMon
-						for _, other := range g.Monsters {
-							if other == nil || other.IsDead || other == m {
-								continue
-							}
-							dx := other.BodyX() - mx
-							dy := other.BodyY() - my
-							d := math.Sqrt(dx*dx + dy*dy)
-							if d <= 4.0 {
-								candidates = append(candidates, distMon{d, other})
-							}
-						}
-						sort.Slice(candidates, func(i, j int) bool {
-							return candidates[i].dist < candidates[j].dist
-						})
-						n := eff.ChainCount
-						if n > len(candidates) {
-							n = len(candidates)
-						}
-						for i := 0; i < n; i++ {
-							if candidates[i].mon.TakeDamage(ev.Value, &g.HitMarkers, &g.DamageNumbers) {
-								g.handleMonsterDeath(candidates[i].mon)
-							}
-						}
-					}
-				}
+			// AoE + chain splash: the same damage value to nearby monsters. A
+			// queued hit splashes when it lands.
+			if !queued {
+				g.applyEngineSplash(m, ev.Value, ev.Tag, mx, my)
 			}
 
 		case combat.EventAutoAttack:
@@ -582,10 +557,22 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 			if g.player.HasAbility("arcane_bolt") {
 				// ev.X/ev.Y is the target's BodyCenter() — where the damage landed.
 				hit := coords.WorldPos{X: ev.X, Y: ev.Y}
+				n := len(g.ActiveSpells)
 				g.spawnSkillVisual("arcane_bolt", hit, hit, true, false)
+				lastProj = g.lastHomer(n)
+				g.player.Anim.Casting()
+				g.faceToward(ev.X-g.player.BodyX(), ev.Y-g.player.BodyY())
+			} else if g.player.HasAbility("slash_combo") {
+				g.autoSwing(ev.X, ev.Y)
 			}
 		case combat.EventSkillFired:
+			n := len(g.ActiveSpells)
 			a.handleSkillFired(g, ev, m, mx, my)
+			lastProj = g.lastHomer(n)
+			g.player.Anim.Casting()
+			if m != nil {
+				g.faceToward(mx-g.player.BodyX(), my-g.player.BodyY())
+			}
 		case combat.EventSkillFailed:
 			// Nothing was spent; tell the player why the key did nothing.
 			if msg := skillFailMessage(ev.Reason); msg != "" {
@@ -593,6 +580,14 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 			}
 		case combat.EventTaunt:
 			a.applyTaunt(g, ev.Radius, ev.Duration)
+		case combat.EventDetonation:
+			// A projectile's detonation shows when the projectile lands.
+			if n := len(g.pendingHits); n > 0 && isProjectileDamage(ev.Source) && g.pendingHits[n-1].m == m && g.pendingHits[n-1].tag == ev.Source && g.pendingHits[n-1].ticks == 0 {
+				det := ev
+				g.pendingHits[n-1].det = &det
+			} else {
+				g.onDetonation(ev, m)
+			}
 		case combat.EventStreakChange:
 			g.KillStreak = ev.Value
 			a.combatState.KillStreak = ev.Value
@@ -629,6 +624,17 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 			g.player.HP = expectedHP
 		}
 	}
+}
+
+// isProjectileDamage reports whether an EventDamageDealt with this tag is
+// carried by a projectile: a projectile skill, or the untagged auto-attack
+// (whose bolt, if the class has one, was spawned just before it).
+func isProjectileDamage(tag string) bool {
+	if tag == "" {
+		return true
+	}
+	eff, ok := combat.ArtifactEffects[tag]
+	return ok && eff.IsProjectile
 }
 
 // skillFailMessage turns an engine refusal into a short on-screen hint.

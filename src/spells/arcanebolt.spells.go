@@ -28,7 +28,22 @@ type ArcaneBolt struct {
 	Finished   bool
 	VisualOnly bool // engine owns damage; bolt only animates and shows impact
 	age        float64
+
+	// Homing: the bolt steers to DestX/DestY, ignores walls and other bodies,
+	// and lands exactly there (see Homer).
+	Homing       bool
+	DestX, DestY float64
 }
+
+// HomeOn makes the bolt home on a world point.
+func (ab *ArcaneBolt) HomeOn(x, y float64) {
+	ab.Homing = true
+	ab.DestX, ab.DestY = x, y
+}
+
+func (ab *ArcaneBolt) IsHoming() bool       { return ab.Homing }
+func (ab *ArcaneBolt) SetDest(x, y float64) { ab.DestX, ab.DestY = x, y }
+func (ab *ArcaneBolt) Landed() bool         { return ab.Impact }
 
 func NewArcaneBolt(info SpellInfo, startX, startY, targetX, targetY float64) *ArcaneBolt {
 	dx := targetX - startX
@@ -75,6 +90,17 @@ func (ab *ArcaneBolt) Update(level *levels.Level, dt float64) {
 	}
 
 	step := ab.Speed * dt
+	if ab.Homing {
+		nx, ny, dirX, dirY, arrived := homeStep(ab.X, ab.Y, ab.DestX, ab.DestY, step)
+		ab.X, ab.Y = nx, ny
+		if arrived {
+			ab.Impact = true
+			ab.age = 0
+		} else {
+			ab.DirX, ab.DirY = dirX, dirY
+		}
+		return
+	}
 	ab.X += ab.DirX * step
 	ab.Y += ab.DirY * step
 

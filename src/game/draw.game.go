@@ -113,6 +113,9 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.LoreLibrary != nil {
 		g.LoreLibrary.Draw(screen)
 	}
+	if g.LoreReader != nil {
+		g.LoreReader.Draw(screen)
+	}
 	if g.ArtifactLibrary != nil && g.ArtifactLibrary.Visible {
 		g.ArtifactLibrary.Draw(screen)
 	}
@@ -246,7 +249,15 @@ func (g *Game) drawPlaying(screen *ebiten.Image, cx, cy float64) {
 		scale = 1
 	}
 	g.updateLighting()
+	depth := g.depthOn()
+	if depth {
+		g.drawVoid(target)
+	}
 	g.drawFloorTiles(target, scale, cx, cy)
+	if depth {
+		g.drawContactShadows(target, scale, cx, cy)
+		g.drawGroundShadows(target, scale, cx, cy)
+	}
 	g.drawPathPreview(target, scale, cx, cy)
 	g.drawEnemyGroundCues(target, scale, cx, cy)
 	renderables := g.collectRenderables(scale, cx, cy)
@@ -267,6 +278,7 @@ func (g *Game) drawPlaying(screen *ebiten.Image, cx, cy float64) {
 	g.drawHitMarkers(target, scale, cx, cy)
 	g.drawDamageNumbers(target, scale, cx, cy)
 	g.drawHealNumbers(target, scale, cx, cy)
+	g.drawSynergy(target, scale, cx, cy)
 	g.drawGrapple(target, scale, cx, cy)
 	g.drawBossChainPull(target, scale, cx, cy)
 	g.drawThroatDebug(target, scale, cx, cy)
@@ -640,18 +652,6 @@ func (g *Game) drawScreenEllipse(target *ebiten.Image, centerX, centerY, rx, ry 
 		}
 		prevX, prevY = x, y
 	}
-}
-
-func (g *Game) drawGrapple(target *ebiten.Image, scale, cx, cy float64) {
-	if g.player == nil || !g.player.Grapple.Active {
-		return
-	}
-	// Rope from the player's body to the hook. HookPos is tracked like an
-	// entity position (cell origin), so BodyCenter() gives its world point.
-	hook := coords.WorldPos{X: g.player.Grapple.HookPos.X, Y: g.player.Grapple.HookPos.Y}.BodyCenter()
-	sx1, sy1 := g.bodyToScreen(g.player.BodyX(), g.player.BodyY(), scale, cx, cy)
-	sx2, sy2 := g.bodyToScreen(hook.X, hook.Y, scale, cx, cy)
-	vector.StrokeLine(target, float32(sx1), float32(sy1), float32(sx2), float32(sy2), 2, color.White, false)
 }
 
 // drawBossChainPull renders the chain line from Varn to the player for a brief

@@ -23,7 +23,8 @@ type Event struct {
 
 	Reason   string  // EventSkillFailed: one of the Fail* constants
 	Radius   float64 // EventTaunt: reach in tiles
-	Duration float64 // EventTaunt: seconds
+	Duration float64 // EventTaunt, EventMarkApplied: seconds
+	Source   string  // EventDetonation: artifact ID of the skill that detonated
 }
 
 // EventType classifies what happened so the game layer knows how to react.
@@ -46,6 +47,14 @@ const (
 	// EventTaunt: a taunt went off. The game layer forces enemies within Radius
 	// tiles of the player to attack the player for Duration seconds.
 	EventTaunt EventType = "taunt"
+	// EventMarkApplied: the target received a synergy mark. Tag = the mark.
+	EventMarkApplied EventType = "mark_applied"
+	// EventDetonation: a skill detonated the target's mark. Tag = the
+	// detonation, Source = the skill. Value is the detonation's damage: dealt
+	// to the target already for Overload, Rend and Ambush; for Collapse and
+	// Wildfire it is what the game layer deals to every other enemy within
+	// Radius tiles of X, Y.
+	EventDetonation EventType = "detonation"
 )
 
 // Reasons carried by EventSkillFailed.
@@ -66,6 +75,13 @@ const dotTickInterval = 0.5
 // It is pure Go — no Ebiten or game-layer dependencies.
 type DefaultCombatEngine struct {
 	rng *rand.Rand
+
+	// Set for the length of one skill activation by a detonation (synergy.go):
+	// hitMult scales the skill's strikes (0 = unscaled), forceCrit makes them
+	// crit, and hitDealt adds up the damage they dealt.
+	hitMult   float64
+	forceCrit bool
+	hitDealt  int
 }
 
 // NewDefaultCombatEngine creates a DefaultCombatEngine with the given seed.
@@ -155,6 +171,7 @@ func recordKill(state *CombatState, events *[]Event) {
 	state.TargetIsDead = true
 	state.IsAutoAttacking = false
 	clearDoTs(state) // lingering effects belong to the target that just died
+	ClearMark(state)
 	state.KillStreak++
 	state.StreakTimer = streakResetTime
 	*events = append(*events, Event{Type: EventTargetDied, Value: state.KillStreak})
@@ -341,7 +358,11 @@ func (e *DefaultCombatEngine) strike(state *CombatState, events *[]Event, base f
 	if !state.HasTarget || state.TargetIsDead {
 		return
 	}
-	dmg, isCrit := e.calcDamage(int(base*passiveDmgBonusMult(state)), guaranteedCrit)
+	if e.hitMult > 0 {
+		base *= e.hitMult
+	}
+	dmg, isCrit := e.calcDamage(int(base*passiveDmgBonusMult(state)), guaranteedCrit || e.forceCrit)
+	e.hitDealt += dmg
 	*events = append(*events, Event{
 		Type:   EventDamageDealt,
 		Value:  dmg,
@@ -384,6 +405,9 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 		case ActionMoveToAttack:
 			// Game layer handles pathing; engine acknowledges intent.
 			state.IsAutoAttacking = true
+
+		case ActionExternalHit:
+			externalHit(&state, &events, a.Tag, a.Value)
 
 		case ActionActivateSkill:
 			idx := a.SlotIdx
@@ -474,6 +498,25 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 				Y:    a.TargetY,
 			})
 
+			// Synergy: a skill that hits a marked target may detonate the mark.
+			hits := hasEffect && targetOK && (actsOnTarget(effect) || effect.CastsWithoutTarget)
+			det := ""
+			if hits && state.MarkTimer > 0 {
+				det = detonationFor(state.TargetMark, effect.Domain)
+			}
+			detX, detY := state.TargetX, state.TargetY
+			e.hitMult, e.forceCrit, e.hitDealt = 0, false, 0
+			if det != "" {
+				ClearMark(&state)
+				switch det {
+				case DetAmbush:
+					e.hitMult = ambushDamageMult
+				case DetRend:
+					e.forceCrit = true
+					state.ArtifactCooldowns[idx] *= rendCooldownMult
+				}
+			}
+
 			// Apply skill effects.
 			if hasEffect {
 				// Duration modifier from SkillDurationPct
@@ -544,6 +587,51 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 					e.strike(&state, &events, float64(state.PlayerDamage)*effect.DamageMultiplier, state.NextCritGuaranteed, artifactID)
 					state.NextCritGuaranteed = false
 				}
+
+				// An active skill that burns (fireball) sets the target alight.
+				if effect.BurnDPS > 0 && !effect.IsPassive && hits && state.HasTarget && !state.TargetIsDead {
+					dps := effect.BurnDPS
+					if det == DetWildfire {
+						dps *= wildfireBurnMult
+					}
+					// Its own source name: burn ticks carry it as their tag, and a
+					// tick must not be mistaken for the skill's area hit.
+					applyDoT(&state, artifactID+BurnSuffix, dps, effect.BurnDurationSec*durationMult)
+				}
+
+				// Synergy: finish the detonation, or leave this skill's mark.
+				if det != "" {
+					ev := Event{Type: EventDetonation, Tag: det, Source: artifactID, X: detX, Y: detY}
+					alive := state.HasTarget && !state.TargetIsDead
+					switch det {
+					case DetOverload:
+						ev.Value = overload(&state, &events)
+					case DetCollapse:
+						ev.Value = int(float64(e.hitDealt) * collapseSplashMult)
+						ev.Radius = SynergySplashTiles
+					case DetRend, DetAmbush:
+						ev.Value = e.hitDealt
+					case DetEntangle:
+						if alive {
+							state.TargetRooted = true
+							if t := entangleRootSec * durationMult; t > state.RootTimer {
+								state.RootTimer = t
+							}
+							for i := range state.DoTs {
+								if d := &state.DoTs[i]; d.Source == artifactID && d.DPS == 0 {
+									d.Remaining *= entangleFieldMult
+								}
+							}
+						}
+					case DetWildfire:
+						ev.Value = int(float64(effect.BurnDPS*wildfireBurnMult) * effect.BurnDurationSec * durationMult)
+						ev.Radius = SynergySplashTiles
+					}
+					events = append(events, ev)
+				} else if hits && state.HasTarget && !state.TargetIsDead {
+					leaveMark(&state, &events, effect)
+				}
+				e.hitMult, e.forceCrit = 0, false
 
 				// hollow_sigil: void-domain skills cost HP instead of mana.
 				// Skip skills that already pay an HP cost via HPCostPct (e.g. blood_price)
@@ -625,10 +713,19 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 				if eff.IsPassive && eff.BurnDPS > 0 {
 					durationMult := 1.0 + float64(state.SkillDurationPct)/100.0
 					applyDoT(&state, id, eff.BurnDPS, eff.BurnDurationSec*durationMult)
+					// The burn marks a target that carries no other mark.
+					if state.TargetHP > 0 && (state.TargetMark == "" || state.TargetMark == MarkBurning) {
+						setMark(&state, &events, MarkBurning, eff.BurnDurationSec*durationMult)
+					}
 					return false
 				}
 				return true
 			})
+
+			// A hit made from shadow form leaves the target Exposed.
+			if state.InShadow && state.TargetHP > 0 {
+				setMark(&state, &events, MarkExposed, markExposedSec)
+			}
 
 			// Check for shadow hit → shroud_cloak cooldown reset (shadows_return).
 			if state.InShadow {
@@ -710,6 +807,14 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 		}
 	}
 
+	// 6b. Tick the synergy mark.
+	if state.MarkTimer > 0 {
+		state.MarkTimer -= dt
+		if state.MarkTimer <= 0 {
+			ClearMark(&state)
+		}
+	}
+
 	// 7. Tick taunt timer.
 	if state.TauntTimer > 0 {
 		state.TauntTimer -= dt
@@ -740,6 +845,7 @@ func (e *DefaultCombatEngine) Tick(state CombatState, actions []Action) (CombatS
 	// if the target is gone, drop them so a future target doesn't inherit them.
 	if !state.HasTarget {
 		clearDoTs(&state)
+		ClearMark(&state)
 	} else if !state.TargetIsDead {
 		tickDoTs(&state, &events, dt)
 	}

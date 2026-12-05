@@ -291,5 +291,9 @@ func (g *Game) placeBlockingProp(x, y int, id string) {
 	t.IsWalkable = false
 }
 
-// isLightProp reports whether the sprite ID is a light source.
-func isLightProp(id string) bool { return strings.HasPrefix(id, propLightPrefix) }
+// isLightProp reports whether the sprite ID is a light source: a light prop
+// placed by decoration, or a campfire or portal painted into a hand-built
+// level such as the hub.
+func isLightProp(id string) bool {
+	return strings.HasPrefix(id, propLightPrefix) || strings.EqualFold(id, "campfire") || strings.EqualFold(id, "portal")
+}

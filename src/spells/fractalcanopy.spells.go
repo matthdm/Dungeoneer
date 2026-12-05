@@ -9,87 +9,99 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
-// Branch represents a single line segment in the fractal canopy.
-// Coordinates are in tile space.
+// Branch is one limb of the canopy's tree. The tree stands upright on a
+// ground point, so a branch is not in world space: U runs across the screen
+// and V is height above the floor, both in units of canopyUnit tiles.
 type Branch struct {
-	X1, Y1 float64
-	X2, Y2 float64
-	Age    float64 // time since spawned
+	U1, V1 float64
+	U2, V2 float64
+	Age    float64 // seconds since it sprouted
 	Depth  int
+	Leaf   bool // a limb of the last generation: it carries a leaf at its tip
 }
 
+const (
+	canopyMaxDepth    = 7    // generations drawn, whatever depth is asked for (255 limbs)
+	canopyGrowEvery   = 0.55 // seconds between generations
+	canopyBranchGrow  = 0.5  // seconds a limb takes to reach its length
+	canopyTrunk       = 1.15 // trunk length, in units
+	canopyLengthDecay = 0.76
+	canopySpread      = 0.5 // radians between a limb and its parent
+	canopyUnit        = 0.5 // one unit, as a share of the tile size in pixels
+	canopyRoots       = 6
+	canopyRootSegs    = 6
+	canopyMotes       = 14
+)
+
+var (
+	canopyBark  = color.NRGBA{R: 50, G: 150, B: 95, A: 255}
+	canopyGreen = color.NRGBA{R: 110, G: 255, B: 140, A: 255}
+	canopyPale  = color.NRGBA{R: 200, G: 255, B: 210, A: 255}
+	canopyGold  = color.NRGBA{R: 255, G: 225, B: 130, A: 255}
+)
+
+// FractalCanopyVisual is the tree: a trunk that forks, generation by
+// generation, into a crown.
 type FractalCanopyVisual struct {
-	Branches []*Branch
+	Branches []Branch
 	MaxDepth int
 	lastGrow float64
 	depth    int
+	seed     float64
 }
 
+// NewFractalCanopyVisual plants a tree on the world ground point (x, y).
+// maxDepth is the number of generations, capped at canopyMaxDepth.
 func NewFractalCanopyVisual(x, y float64, maxDepth int) *FractalCanopyVisual {
-	trunkLength := 3.0
-
-	// True isometric "up" is (-1, -1) direction
-	dx := -trunkLength * math.Cos(math.Pi/4) // cos(45°)
-	dy := -trunkLength * math.Sin(math.Pi/4) // sin(45°)
-
-	trunk := &Branch{
-		X1:    x,
-		Y1:    y,
-		X2:    x + dx,
-		Y2:    y + dy,
-		Depth: 0,
-	}
-
-	return &FractalCanopyVisual{
-		Branches: []*Branch{trunk},
+	maxDepth = max(1, min(maxDepth, canopyMaxDepth))
+	fv := &FractalCanopyVisual{
+		Branches: make([]Branch, 1, 1<<(maxDepth+1)),
 		MaxDepth: maxDepth,
+		seed:     x*3.1 + y*7.7,
 	}
+	fv.Branches[0] = Branch{V2: canopyTrunk}
+	return fv
 }
 
 func (fv *FractalCanopyVisual) Update(dt float64) {
 	fv.lastGrow += dt
-	for _, b := range fv.Branches {
-		b.Age += dt
+	for i := range fv.Branches {
+		fv.Branches[i].Age += dt
 	}
 	if fv.depth >= fv.MaxDepth {
 		return
 	}
-	if fv.lastGrow >= 1.0 {
+	if fv.lastGrow >= canopyGrowEvery {
 		fv.lastGrow = 0
 		fv.depth++
 		fv.Grow()
 	}
 }
 
+// Grow forks every limb of the newest generation in two. No two forks are
+// quite alike: each child's angle and length is nudged by a steady amount.
 func (fv *FractalCanopyVisual) Grow() {
-	const angle = math.Pi / 5 // 36 degrees
-	const baseLength = 2.0
-	const lengthDecay = 0.8
-
-	var parents []*Branch
-	for _, b := range fv.Branches {
-		if b.Depth == fv.depth-1 {
-			parents = append(parents, b)
+	n := len(fv.Branches)
+	for i := 0; i < n; i++ {
+		p := fv.Branches[i]
+		if p.Depth != fv.depth-1 {
+			continue
 		}
-	}
-
-	for _, p := range parents {
-		baseAngle := math.Atan2(p.Y2-p.Y1, p.X2-p.X1)
-		for _, dir := range []float64{angle, -angle} {
-			childAngle := baseAngle + dir
-			length := baseLength * math.Pow(lengthDecay, float64(fv.depth))
-
-			dx := math.Cos(childAngle) * length
-			dy := math.Sin(childAngle) * length
-
-			child := &Branch{
-				X1:    p.X2,
-				Y1:    p.Y2,
-				X2:    p.X2 + dx,
-				Y2:    p.Y2 + dy,
-				Depth: fv.depth,
+		base := math.Atan2(p.V2-p.V1, p.U2-p.U1)
+		for side := 0; side < 2; side++ {
+			k := len(fv.Branches)
+			angle := canopySpread * (0.75 + 0.5*hash01(k, fv.seed))
+			if side == 1 {
+				angle = -angle
 			}
-			fv.Branches = append(fv.Branches, child)
+			length := canopyTrunk * math.Pow(canopyLengthDecay, float64(fv.depth)) * (0.85 + 0.3*hash01(k+500, fv.seed))
+			fv.Branches = append(fv.Branches, Branch{
+				U1: p.U2, V1: p.V2,
+				U2:    p.U2 + math.Cos(base+angle)*length,
+				V2:    p.V2 + math.Sin(base+angle)*length,
+				Depth: fv.depth,
+				Leaf:  fv.depth == fv.MaxDepth,
+			})
 		}
 	}
 }
@@ -106,9 +118,8 @@ func lerpColor(a, b color.NRGBA, t float64) color.NRGBA {
 	}
 }
 
-// FractalCanopy is a healing-over-time spell that grows outward like
-// branching roots. The caster is healed if standing within the
-// current radius.
+// FractalCanopy is a healing-over-time spell: a tree grows on the spot and
+// its ground widens. The caster is healed while standing within Radius of it.
 type FractalCanopy struct {
 	Age         float64
 	MaxGrowTime float64
@@ -151,69 +162,113 @@ func (fc *FractalCanopy) Update(level *levels.Level, dt float64) {
 	}
 }
 
-// Draw renders the canopy base glow and animated branches.
+// presence is how much of the canopy is there: 1 through its life, falling to
+// 0 over its last second.
+func (fc *FractalCanopy) presence() float64 {
+	return clamp01(fc.MaxGrowTime + fc.MaxDuration - fc.Age)
+}
+
+// Draw renders the healing ground, then the tree standing on it.
 func (fc *FractalCanopy) Draw(screen *ebiten.Image, tileSize int, camX, camY, camScale, cx, cy float64) {
 	if fc.Finished {
 		return
 	}
-	// base glow
-	sx, sy := groundIso(fc.X, fc.Y, tileSize)
-	baseCol := color.NRGBA{R: 100, G: 255, B: 120, A: 200}
-	glow := ebiten.NewImage(4, 4)
-	glow.Fill(baseCol)
-	op := &ebiten.DrawImageOptions{}
-	op.GeoM.Translate(sx-2, sy-2)
-	op.GeoM.Translate(-camX, camY)
-	op.GeoM.Scale(camScale, camScale)
-	op.GeoM.Translate(cx, cy)
-	screen.DrawImage(glow, op)
+	here := fc.presence()
+	fc.drawGround(screen, tileSize, camX, camY, camScale, cx, cy, here)
+	if fc.Visual != nil {
+		fc.drawTree(screen, tileSize, camX, camY, camScale, cx, cy, here)
+	}
+}
 
-	if fc.Visual == nil {
+// drawGround draws the circle that heals: fc.Radius around the centre, the
+// same circle the healing is tested against.
+func (fc *FractalCanopy) drawGround(screen *ebiten.Image, tileSize int, camX, camY, camScale, cx, cy, here float64) {
+	if fc.Radius <= 0 {
 		return
 	}
+	breath := 0.8 + 0.2*math.Sin(fc.Age*2.2)
+	fillGroundFan(screen, fc.X, fc.Y, fc.Radius, 0, 2*math.Pi, tileSize, camX, camY, camScale, cx, cy, canopyGreen, 0.34*here*breath, 0.16*here)
 
-	if fc.Age > fc.MaxGrowTime {
-		remain := fc.MaxGrowTime + fc.MaxDuration - fc.Age
-		if remain < 0 {
-			remain = 0
+	// Roots creep out along the floor with the ground, wandering as they go.
+	seed := fc.X*3.1 + fc.Y*7.7
+	for r := 0; r < canopyRoots; r++ {
+		a := 2*math.Pi*float64(r)/canopyRoots + (hash01(r, seed)-0.5)*0.6
+		px, py := screenCoordsFromWorldTile(fc.X, fc.Y, tileSize, camX, camY, camScale, cx, cy)
+		for k := 1; k <= canopyRootSegs; k++ {
+			t := float64(k) / canopyRootSegs
+			a += (hash01(r*16+k, seed) - 0.5) * 0.7
+			d := fc.Radius * 0.92 * t
+			qx, qy := screenCoordsFromWorldTile(fc.X+math.Cos(a)*d, fc.Y+math.Sin(a)*d, tileSize, camX, camY, camScale, cx, cy)
+			col := lerpColor(canopyBark, canopyGreen, t)
+			col.A = alpha8(0.75 * here * (1 - 0.6*t))
+			vector.StrokeLine(screen, float32(px), float32(py), float32(qx), float32(qy), float32((2.6-1.8*t)*camScale), col, true)
+			px, py = qx, qy
 		}
 	}
-	centerTileX := int(math.Floor(fc.X))
-	centerTileY := int(math.Floor(fc.Y))
-	aoeColor := color.NRGBA{R: 80, G: 255, B: 120, A: 80}
 
-	radius := int(fc.Radius)
-	for dx := -radius; dx <= radius; dx++ {
-		for dy := -radius; dy <= radius; dy++ {
-			if abs(dx)+abs(dy) <= radius {
-				tx := centerTileX + dx
-				ty := centerTileY + dy
-				drawAOETile(screen, tx, ty, tileSize, camX, camY, camScale, cx, cy, aoeColor)
+	// The edge of the healing ground, and a ripple running out to it.
+	ring := canopyGreen
+	ring.A = alpha8(0.65 * here * breath)
+	strokeGroundRing(screen, fc.X, fc.Y, fc.Radius, tileSize, camX, camY, camScale, cx, cy, float32(2*camScale), ring)
+	ripple := fc.Age / 1.6
+	ripple -= math.Floor(ripple)
+	ring = canopyPale
+	ring.A = alpha8(0.4 * here * (1 - ripple))
+	strokeGroundRing(screen, fc.X, fc.Y, fc.Radius*ripple, tileSize, camX, camY, camScale, cx, cy, float32(1.2*camScale), ring)
+
+	// Motes of light lift off the ground and fade.
+	for i := 0; i < canopyMotes; i++ {
+		ph := fc.Age*0.45 + hash01(i, seed)
+		lap := math.Floor(ph)
+		ph -= lap
+		a := 2 * math.Pi * hash01(i+40, seed+lap)
+		d := fc.Radius * math.Sqrt(hash01(i+80, seed+lap))
+		sx, sy := screenCoordsFromWorldTile(fc.X+math.Cos(a)*d, fc.Y+math.Sin(a)*d, tileSize, camX, camY, camScale, cx, cy)
+		sy -= 38 * ph * camScale
+		col := canopyGreen
+		if i%3 == 0 {
+			col = canopyGold
+		}
+		DrawSoftDot(screen, sx, sy, (2.5+2*math.Sin(math.Pi*ph))*camScale, col, 0.9*here*math.Sin(math.Pi*ph))
+	}
+}
+
+// drawTree draws the tree standing on the centre of the ground.
+func (fc *FractalCanopy) drawTree(screen *ebiten.Image, tileSize int, camX, camY, camScale, cx, cy, here float64) {
+	fv := fc.Visual
+	bx, by := screenCoordsFromWorldTile(fc.X, fc.Y, tileSize, camX, camY, camScale, cx, cy)
+	unit := canopyUnit * float64(tileSize) * camScale
+	// at places a point of the tree on screen. The crown sways: the higher a
+	// point, the further it leans.
+	at := func(u, v float64) (float32, float32) {
+		u += 0.035 * v * v * math.Sin(fc.Age*1.3+v*0.7)
+		return float32(bx + u*unit), float32(by - v*unit)
+	}
+
+	DrawSoftDot(screen, bx, by-canopyTrunk*unit*2.4, 3.2*unit, canopyGreen, 0.22*here*clamp01(fc.Age/2))
+
+	for i := range fv.Branches {
+		b := &fv.Branches[i]
+		grown := easeOut(b.Age / canopyBranchGrow)
+		x1, y1 := at(b.U1, b.V1)
+		x2, y2 := at(b.U1+(b.U2-b.U1)*grown, b.V1+(b.V2-b.V1)*grown)
+		rise := float64(b.Depth) / float64(fv.MaxDepth)
+		col := lerpColor(canopyBark, canopyGreen, rise)
+		width := float32((0.9 + 0.6*float64(fv.MaxDepth-b.Depth)) * camScale)
+		if b.Depth <= 2 {
+			strokeGlow(screen, x1, y1, x2, y2, width, col, 0.9*here)
+		} else {
+			col.A = alpha8(0.9 * here)
+			vector.StrokeLine(screen, x1, y1, x2, y2, width, col, true)
+		}
+		if b.Leaf && grown > 0.5 {
+			leaf := canopyPale
+			if i%5 == 0 {
+				leaf = canopyGold
 			}
+			twinkle := 0.6 + 0.4*math.Sin(fc.Age*3+float64(i)*1.7)
+			DrawSoftDot(screen, float64(x2), float64(y2), 4.5*camScale, leaf, 0.75*here*twinkle*(grown-0.5)*2)
 		}
-	}
-
-	for _, b := range fc.Visual.Branches {
-		progress := b.Age
-		if progress > 1 {
-			progress = 1
-		}
-		x1 := b.X1
-		y1 := b.Y1
-		x2 := b.X1 + (b.X2-b.X1)*progress
-		y2 := b.Y1 + (b.Y2-b.Y1)*progress
-
-		sx1, sy1 := screenCoordsFromWorldTile(x1, y1, tileSize, camX, camY, camScale, cx, cy)
-		sx2, sy2 := screenCoordsFromWorldTile(x2, y2, tileSize, camX, camY, camScale, cx, cy)
-
-		// Color fade: green (early) to orange (late)
-		startCol := color.NRGBA{R: 50, G: 255, B: 80, A: 255}
-		endCol := color.NRGBA{R: 255, G: 120, B: 0, A: 255}
-		ageFrac := math.Min(b.Age/10.0, 1.0)
-		col := lerpColor(startCol, endCol, ageFrac)
-
-		width := float32(0.5 + float64(fc.Visual.MaxDepth-b.Depth)*0.3)
-		vector.StrokeLine(screen, float32(sx1), float32(sy1), float32(sx2), float32(sy2), width, col, true)
 	}
 }
 

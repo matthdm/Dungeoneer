@@ -386,6 +386,7 @@ func (g *Game) execDialogueAction(a dialogue.DialogueAction) {
 					}
 				}
 				SaveMeta(g.Meta)
+				g.offerLore(a.LoreID)
 			}
 		}
 	}
@@ -847,7 +848,7 @@ func (g *Game) spawnHubNPCs() {
 		if !ok {
 			continue
 		}
-		x, y := pos[0], pos[1]
+		x, y := g.hubSpot(def.ID, pos[0], pos[1])
 		if !g.currentLevel.IsWalkable(x, y) {
 			// Try adjacent tiles if exact slot is a wall.
 			found := false
@@ -903,7 +904,7 @@ func (g *Game) spawnHubNPCs() {
 			continue
 		}
 		pos := hubSlots[slotIdx]
-		x, y := pos[0], pos[1]
+		x, y := g.hubSpot(campMinorSpots[slotIdx], pos[0], pos[1])
 		if !g.currentLevel.IsWalkable(x, y) {
 			continue
 		}

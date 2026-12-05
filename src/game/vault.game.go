@@ -232,6 +232,8 @@ func (g *Game) swapVaultSide() {
 	if v == nil {
 		return
 	}
+	// Projectiles in flight land now, on the level they were cast on.
+	g.resolvePendingHits(true)
 	a := &v.away
 	g.currentLevel, a.level = a.level, g.currentLevel
 	g.Monsters, a.monsters = a.monsters, g.Monsters
@@ -250,6 +252,8 @@ func (g *Game) swapVaultSide() {
 	v.Inside = !v.Inside
 
 	g.ActiveSpells = nil
+	g.groundMarks = nil
+	g.synergyPopups = nil
 	g.ActiveSpray = nil
 	g.HitMarkers, g.DamageNumbers, g.HealNumbers = nil, nil, nil
 	g.TargetedMonster = nil
@@ -396,6 +400,7 @@ func (g *Game) takeStairs() {
 			}
 		}
 		g.pendingToasts = append(g.pendingToasts, "Lore found: "+title)
+		g.offerLore(v.LoreID)
 		SaveMeta(g.Meta)
 	}
 }

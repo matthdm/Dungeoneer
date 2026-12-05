@@ -28,6 +28,7 @@ type NPC struct {
 	Sprite     *ebiten.Image
 	PortraitID string
 	BobOffset  float64
+	Anim       Anim // drawing-only motion; see anim.go
 	TickCount  int
 
 	// NPC state

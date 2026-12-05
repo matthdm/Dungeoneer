@@ -24,7 +24,15 @@ import (
 // It scans the loaded tiles for a Portal sprite to locate the dungeon entrance,
 // and finds a walkable spawn point near it for the player.
 func (g *Game) loadHub() {
-	l, err := leveleditor.LoadLevelFromFile("levels/hub.json")
+	var l *levels.Level
+	var err error
+	g.hubSpots = nil
+	if useCampHub {
+		l = g.buildCamp()
+		g.hubSpots = campSpots
+	} else {
+		l, err = leveleditor.LoadLevelFromFile("levels/hub.json")
+	}
 	if err != nil {
 		fmt.Printf("hub: failed to load levels/hub.json, using fallback: %v\n", err)
 		l = g.generateFallbackHub()
@@ -48,6 +56,9 @@ func (g *Game) loadHub() {
 
 	// Find player spawn: nearest walkable tile to the portal
 	spawnX, spawnY := g.findHubSpawn(l, portalX, portalY)
+	if useCampHub {
+		spawnX, spawnY = campSpawn[0], campSpawn[1] // wake by the fire
+	}
 
 	// Set up the world
 	newWorld := levels.NewLayeredLevel(l)
@@ -76,6 +87,7 @@ func (g *Game) loadHub() {
 	g.Monsters = []*entities.Monster{}
 	g.ItemDrops = []*entities.ItemDrop{}
 	g.Vault = nil
+	g.dropPendingHits()
 	g.ActiveSpells = []spells.Spell{}
 	g.MonsterProjectiles = nil
 	g.ExitEntity = nil
@@ -97,6 +109,13 @@ func (g *Game) loadHub() {
 	g.RaycastWalls = fov.LevelToWalls(g.currentLevel)
 	fov.InvalidateCache()
 	g.spawnHubNPCs()
+	if useCampHub {
+		g.dressCamp()
+	} else {
+		g.lightHub(spawnX, spawnY)
+	}
+	// Open on the player at the dungeon's zoom, whatever the last run left.
+	g.camScale, g.camScaleTo = hubCamScale, hubCamScale
 
 	// Milestone-gated hub features.
 	if g.Meta != nil {
@@ -105,7 +124,7 @@ func (g *Game) loadHub() {
 				ID: "shop_npc", Name: "The Merchant", Title: "Items for Sale",
 				IsMajor: false, DialogueID: "", SpriteID: "Sorcerer", PortraitID: "",
 			}
-			sx, sy := 6, 8
+			sx, sy := g.hubSpot("shop", 6, 8)
 			if !g.currentLevel.IsWalkable(sx, sy) {
 				for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 					nx, ny := sx+d[0], sy+d[1]
@@ -125,9 +144,9 @@ func (g *Game) loadHub() {
 		if g.Meta.HubState[MilestoneUpgrades] {
 			upgTmpl := NPCTemplate{
 				ID: "upgrade_npc", Name: "The Artificer", Title: "Upgrades",
-				IsMajor: false, DialogueID: "", SpriteID: "Oracle", PortraitID: "",
+				IsMajor: false, DialogueID: "", SpriteID: "Minotaur", PortraitID: "", // the Oracle sprite is the librarian's
 			}
-			ux, uy := 18, 8
+			ux, uy := g.hubSpot("upgrade", 18, 8)
 			if !g.currentLevel.IsWalkable(ux, uy) {
 				for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 					nx, ny := ux+d[0], uy+d[1]
@@ -149,7 +168,7 @@ func (g *Game) loadHub() {
 				ID: "echo_shrine", Name: "Echo Shrine", Title: "Echoes of the Past",
 				IsMajor: false, DialogueID: "", SpriteID: "TorturedSoul", PortraitID: "",
 			}
-			sx, sy := 8, 12
+			sx, sy := g.hubSpot("echo_shrine", 8, 12)
 			if !g.currentLevel.IsWalkable(sx, sy) {
 				for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 					nx, ny := sx+d[0], sy+d[1]
@@ -167,18 +186,18 @@ func (g *Game) loadHub() {
 			}
 		}
 		if g.Meta.HubState[MilestoneLoreLibrary] {
-			// Lore pedestal — opens the lore library UI.
+			// The Oracle keeps the lore library: speaking to him opens it.
 			// entities.NPC.OnInteract and g.openLoreLibrary() added by Agent E.
 			loreTmpl := NPCTemplate{
-				ID:         "lore_pedestal",
-				Name:       "Lore Library",
-				Title:      "Ancient Records",
+				ID:         "librarian",
+				Name:       "The Oracle",
+				Title:      "Keeper of Records",
 				IsMajor:    false,
 				DialogueID: "",
-				SpriteID:   "Chest",
-				PortraitID: "",
+				SpriteID:   "Oracle",
+				PortraitID: "Oracle",
 			}
-			px, py := 10, 12
+			px, py := g.hubSpot("librarian", 10, 12)
 			if !g.currentLevel.IsWalkable(px, py) {
 				for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
 					nx, ny := px+d[0], py+d[1]
@@ -190,7 +209,7 @@ func (g *Game) loadHub() {
 			}
 			if g.currentLevel.IsWalkable(px, py) {
 				npc := g.createNPCFromTemplate(loreTmpl, px, py)
-				npc.HintText = "[E] Read"
+				npc.HintText = "[E] Speak"
 				npc.OnInteract = func() { g.openLoreLibrary() }
 				g.NPCs = append(g.NPCs, npc)
 			}
@@ -231,6 +250,35 @@ func (g *Game) findHubSpawn(l *levels.Level, portalX, portalY int) (int, int) {
 	sx, sy := levels.FindSpawnPoint(l)
 	return sx, sy
 }
+
+const hubCamScale = 1.5
+
+// lightHub sets campfires around the portal and beside the row where the
+// NPCs stand, so the places that matter are the bright ones and the rest of
+// the hub falls back into the dark. The portal itself and any campfire painted
+// into the map are lights already (isLightProp).
+func (g *Game) lightHub(spawnX, spawnY int) {
+	var spots [][2]int
+	if px, py := g.hubPortalX, g.hubPortalY; px >= 0 {
+		for _, d := range [4][2]int{{-3, -3}, {3, -3}, {-3, 3}, {3, 3}} {
+			spots = append(spots, [2]int{px + d[0], py + d[1]})
+		}
+	}
+	for _, s := range hubNPCRowLights {
+		spots = append(spots, s)
+	}
+	for _, s := range spots {
+		t := g.currentLevel.Tile(s[0], s[1])
+		if t == nil || !t.IsWalkable || (s[0] == spawnX && s[1] == spawnY) {
+			continue
+		}
+		g.placeLight(s[0], s[1], "campfire")
+	}
+}
+
+// hubNPCRowLights are the campfires behind the row of NPC spots in
+// levels/hub.json (x 12..18, y 10..12).
+var hubNPCRowLights = [][2]int{{10, 8}, {15, 8}, {20, 8}, {15, 14}}
 
 // generateFallbackHub builds a simple procedural hub when hub.json is missing.
 func (g *Game) generateFallbackHub() *levels.Level {
@@ -477,6 +525,10 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 	g.RunState.CurrentFloor = ctx.FloorNumber
 	g.FloorCtx = &ctx
 	g.MonsterProjectiles = nil
+	// Nothing in flight crosses to the new floor; the old monsters are gone.
+	g.dropPendingHits()
+	g.ActiveSpells = nil
+	g.groundMarks = nil
 
 	// Apply dungeon mood modifiers to generation params.
 	if g.Meta != nil {
@@ -590,6 +642,7 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 	g.Chests = []*entities.Chest{}
 	g.spawnFloorChests(ctx)
 	g.populateVault(ctx)
+	g.spawnLoreObjects(ctx)
 
 	// Reset camera and FOV
 	snapIsoX, snapIsoY := g.cartesianToIso(float64(spawnX), float64(spawnY))

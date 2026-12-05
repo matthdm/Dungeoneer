@@ -1,15 +1,15 @@
 ---
 plan-id: LR1-lore-in-game
-status: queued
+status: in-progress
 owner: unassigned
 branch: none (Matthew commits; work is on main)
 depends-on: [FP1-fun-pass]
-last-touched: 2026-12-04
+last-touched: 2026-12-05
 ---
 
 # Plan: Put the written lore into the game (fun pass, request 5)
 
-**Status: drafted 2026-12-04, not started.**
+**Status: systems half implemented 2026-12-05 (scope items 1 and 2), seen in bot screenshots only. The 40 new entries (3), bestiary and artifact pages (4) and library polish (5) are not started.**
 
 ## Goal
 
@@ -42,6 +42,8 @@ So the gap is not the system, it is (1) very little of the written lore is in th
 
 ## Test cases (to be approved before implementation)
 
+*Matthew chose this plan on 2026-12-05; tests 2, 3, 4 and 6 are written and pass (`src/game/lore_objects_test.go`), plus a partial test 1 (unique ID, title, body, known biome; no length limit or category check yet). Test 5 belongs to the bestiary and is not written.*
+
 1. Every entry in `lore.json` has a unique ID, a title, a body under the length limit, and a known category; every biome tag names a real biome.
 2. Lore objects are placed the same for the same seed, never block a path, never sit on a door, the spawn or the exit.
 3. Interacting unlocks the entry once, saves the meta file through `src/storage`, and opens the reader; a second interaction re-opens the reader without a second unlock.
@@ -58,7 +60,7 @@ So the gap is not the system, it is (1) very little of the written lore is in th
 
 ## Open questions (Matthew)
 
-1. **Who edits the text?** Recommendation: the agent proposes the 40 cut-down entries in one reviewable file and Matthew approves or rewrites before they ship; nothing new is invented.
+1. **Who edits the text?** **Answered 2026-12-05: the agent drafts, Matthew approves.** Recommendation: the agent proposes the 40 cut-down entries in one reviewable file and Matthew approves or rewrites before they ship; nothing new is invented.
 2. Should finding lore give anything besides the text (Remnants, a small buff for the floor)? Recommendation: a few Remnants, so lore-hunting feeds the meta loop.
 3. How many objects per floor? Recommendation: one or two, plus the vault's.
 4. `lore.json` shows damaged characters where dashes should be in at least one terminal; confirm whether the file or the terminal is at fault before editing (a byte check found no U+FFFD in the file, so probably the terminal).
@@ -68,3 +70,21 @@ So the gap is not the system, it is (1) very little of the written lore is in th
 | Date | Phase | Status | Notes |
 |------|-------|--------|-------|
 | 2026-12-04 | Draft | awaiting review | Written from `data/lore.json`, the unlock call sites and the `design-docs/lore/` file list. Nothing implemented. |
+| 2026-12-05 | Scope 1 and 2 | implemented, human playtest open | Lore objects on floors (`src/game/lore_objects.game.go`), the reader panel (`src/ui/lore_reader.go`), read-on-find for vault and dialogue unlocks, world paused while reading, an optional `biomes` tag on entries, the bot closes the reader and logs objects per floor. Build, wasm build and `go test ./...` pass. One bot run showed an object, its "[E] Read" hint and the open reader on floor 1. |
+
+## How it was built (2026-12-05)
+
+- **A lore object is an `entities.NPC` with `OnInteract`, not a `prop_lore_` tile sprite** as the file envelope first said. Reasons: the hub's lore pedestal already works this way; the hint, shadow, draw order and the per-level NPC list in `levelSide` come for free, so nothing new had to be added to `swapVaultSide`; and it changes no tile, so whether an object is present (which depends on what the player has found) cannot change where anything walks or what a resumed run rebuilds. `decor.game.go` was not touched. An object's `NPC.ID` is `lore:` plus the entry ID (`loreObjectEntry`).
+- **Placement** (`loreObjectSpots`): at most two per floor, in different rooms, never the spawn room or the boss arena, on bare floor against a wall and clear of doors, the spawn, the exit and the vault stair (it reuses `canHoldLight`). It depends only on the seed. `spawnLoreObjects` runs last in floor setup and skips a spot a chest or NPC already stands on.
+- **Entry choice** (`pickLoreEntry`): a locked entry tagged with the floor's biome, else any locked entry, else no object. It is rolled on entering the floor, so a resumed run may offer a different entry on the same stone. No shipped entry has a `biomes` tag yet.
+- **Look:** an inscribed stone (`GlyphStatue`) or hanging remains (`DeadHanging`), alternating. An unread object gives a pale light (`loreObjectLight`, added in `rebuildLights`) that goes out once it is read.
+- **Reader:** opens at once from an object; a vault or dialogue unlock is queued (`offerLore`) and opens when no dialogue, event panel or fade has the screen. E, Esc, Enter or Space closes it. It draws with the debug font, so typographic dashes and quotes are replaced with plain ones for display only.
+
+## What was NOT changed (intentional)
+
+- No reward for reading (open question 2 is unanswered).
+- The vault's own lore find still unlocks on entering the vault; it now also opens the reader. The vault holds no lore object.
+- `lore_library.go` is untouched: categories, counts and "new" markers are scope item 5.
+- `lore.json` is untouched: the 40 entries wait on a draft for Matthew to approve.
+- With only 15 entries and two objects a floor, a player finds everything in about two runs, after which floors hold no objects until more entries exist.
+- The `crypt` statue set also uses `GlyphStatue`, so in the crypt an inscribed stone looks like a statue that happens to glow and offer "[E] Read". Left for Matthew to judge in play.

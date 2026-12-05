@@ -25,6 +25,11 @@ type LightningStorm struct {
 	Finished         bool
 	VisualOnly       bool // engine owns damage; spawned strikes are marked pre-applied
 	validStrikeTiles []struct{ X, Y int }
+
+	// The next strike's tile is chosen one strike ahead, so it can be
+	// telegraphed on the floor before it lands.
+	nextTile   int
+	prevStrike float64 // Elapsed time of the strike before it
 }
 
 // NewLightningStorm creates a new storm centered on the given tile.
@@ -55,6 +60,9 @@ func NewLightningStorm(info SpellInfo, cx, cy float64, radius int, tickRate, dur
 			}
 		}
 	}
+	if n := len(storm.validStrikeTiles); n > 0 {
+		storm.nextTile = rand.Intn(n)
+	}
 
 	return storm
 }
@@ -75,9 +83,9 @@ func (ls *LightningStorm) Update(level *levels.Level, dt float64) {
 			return
 		}
 
-		// Pick a random tile in the AOE zone
-		idx := rand.Intn(len(ls.validStrikeTiles))
-		tile := ls.validStrikeTiles[idx]
+		// Strike the tile that was telegraphed, then pick the one after.
+		tile := ls.validStrikeTiles[ls.nextTile]
+		ls.nextTile = rand.Intn(len(ls.validStrikeTiles))
 
 		// Ensure the tile is walkable or visually allowed
 		if level.IsWalkable(tile.X, tile.Y) {
@@ -96,28 +104,48 @@ func (ls *LightningStorm) Update(level *levels.Level, dt float64) {
 			}
 		}
 
-		ls.NextStrikeTime += ls.TickRate
+		// Uneven gaps, the same number of strikes on average.
+		ls.prevStrike = ls.NextStrikeTime
+		ls.NextStrikeTime += ls.TickRate * (0.5 + rand.Float64())
 	}
 }
+
+// presence is how fully the storm is there: it gathers over its first
+// quarter second and clears over its last half.
+func (ls *LightningStorm) presence() float64 {
+	return clamp01(math.Min(ls.Elapsed/0.25, (ls.Duration-ls.Elapsed)/0.5))
+}
+
 func (ls *LightningStorm) Draw(screen *ebiten.Image, tileSize int, camX, camY, camScale, cx, cy float64) {
 	if ls.Finished {
 		return
 	}
+	p := ls.presence()
 
-	centerTileX := int(math.Floor(ls.CenterX))
-	centerTileY := int(math.Floor(ls.CenterY))
-
-	aoeColor := color.NRGBA{R: 80, G: 140, B: 255, A: 100}
-
-	for dx := -ls.Radius; dx <= ls.Radius; dx++ {
-		for dy := -ls.Radius; dy <= ls.Radius; dy++ {
-			if abs(dx)+abs(dy) <= ls.Radius {
-				tx := centerTileX + dx
-				ty := centerTileY + dy
-				drawAOETile(screen, tx, ty, tileSize, camX, camY, camScale, cx, cy, aoeColor)
-			}
-		}
+	// The storm darkens the floor it covers (walls are left alone), with a
+	// slow swell so the area reads as weather, not as a painted marker.
+	swell := 0.85 + 0.15*math.Sin(ls.Elapsed*5)
+	dark := color.NRGBA{R: 14, G: 22, B: 60, A: alpha8(0.5 * p * swell)}
+	for _, t := range ls.validStrikeTiles {
+		drawAOETile(screen, t.X, t.Y, tileSize, camX, camY, camScale, cx, cy, dark)
 	}
+
+	// Telegraph: a ring closes on the tile the next strike will hit.
+	if len(ls.validStrikeTiles) > 0 && ls.NextStrikeTime > ls.prevStrike {
+		k := clamp01((ls.Elapsed - ls.prevStrike) / (ls.NextStrikeTime - ls.prevStrike))
+		t := ls.validStrikeTiles[ls.nextTile]
+		ring := color.NRGBA{R: 170, G: 215, B: 255, A: alpha8(p * (0.25 + 0.6*k))}
+		strokeGroundRing(screen, float64(t.X)+0.5, float64(t.Y)+0.5, 0.7-0.5*k, tileSize, camX, camY, camScale, cx, cy, float32(1.5*camScale), ring)
+	}
+}
+
+// AppendGlows gives the storm's area a dim cold light; each strike adds its
+// own flash.
+func (ls *LightningStorm) AppendGlows(dst []Glow) []Glow {
+	if ls.Finished {
+		return dst
+	}
+	return append(dst, Glow{X: ls.CenterX, Y: ls.CenterY, Radius: float64(ls.Radius) + 2, R: 0.35, G: 0.5, B: 1.0, Strength: float32(0.3 * ls.presence())})
 }
 
 func abs(x int) int {

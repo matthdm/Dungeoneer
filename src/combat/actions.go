@@ -8,6 +8,8 @@ type Action struct {
 	SlotIdx int     // ActionActivateSkill: which artifact slot (0-indexed)
 	TargetX float64 // ActionSelectTarget: world X of click
 	TargetY float64 // ActionSelectTarget: world Y of click
+	Tag     string  // ActionExternalHit: artifact ID of the skill that hit
+	Value   int     // ActionExternalHit: damage the hit dealt
 }
 
 // ActionType classifies an action.
@@ -19,4 +21,8 @@ const (
 	ActionTargetNearest ActionType = "target_nearest"
 	ActionMoveToAttack  ActionType = "move_to_attack"
 	ActionActivateSkill ActionType = "activate_skill"
+	// ActionExternalHit: a skill the game layer runs outside the engine (a
+	// channelled spell) hit the current target. The engine applies the mark
+	// rules for it: it detonates the target's mark or leaves its own.
+	ActionExternalHit ActionType = "external_hit"
 )

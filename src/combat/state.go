@@ -98,6 +98,11 @@ type CombatState struct {
 	NextCritGuaranteed   bool    // shroud_cloak blink guarantees next auto-attack is a crit
 	ActiveDoTCount       int     // number of distinct DoTs currently active on target (for resonance_crystal); derived from DoTs each tick
 
+	// TargetMark is the synergy mark on the current target ("" = none) and
+	// MarkTimer the seconds it has left. See synergy.go.
+	TargetMark string
+	MarkTimer  float64
+
 	// DoTs is the list of lingering effects on the current target: the burn and
 	// any persistent AoE field. It is the source of truth; BurnActive, BurnDPS,
 	// BurnTimer and ActiveDoTCount above are mirrors refreshed every tick for

@@ -91,6 +91,9 @@ func (g *Game) spawnSkillVisual(id string, cursor, target coords.WorldPos, hasTa
 	case "fireball":
 		fb := spells.NewFireball(info, bx, by, flyX, flyY, g.fireballSprites, g.spriteSheet.FireBurst)
 		fb.VisualOnly = true
+		if hasTarget {
+			fb.HomeOn(flyX, flyY) // lands on the target, with its damage
+		}
 		g.ActiveSpells = append(g.ActiveSpells, fb)
 	case "chaos_ray":
 		cr := spells.NewChaosRay(info, bx, by, flyX, flyY)
@@ -124,6 +127,9 @@ func (g *Game) spawnSkillVisual(id string, cursor, target coords.WorldPos, hasTa
 	case "arcane_bolt":
 		ab := spells.NewArcaneBolt(info, bx, by, flyX, flyY)
 		ab.VisualOnly = true
+		if hasTarget {
+			ab.HomeOn(flyX, flyY)
+		}
 		g.ActiveSpells = append(g.ActiveSpells, ab)
 
 	// ── Artifact skills: bespoke visuals matching each skill's identity.
@@ -177,6 +183,7 @@ func (g *Game) blinkBehindTarget(mx, my float64) {
 	if !ok {
 		return
 	}
+	g.blinkGhosts(from, dest)
 	g.teleportPlayerBodyTo(dest)
 	g.ActiveSpells = append(g.ActiveSpells, spells.NewShadowStrike(from.X, from.Y, dest.X, dest.Y))
 }
@@ -195,10 +202,18 @@ func (g *Game) blinkDestination(from, toward coords.WorldPos) (coords.WorldPos, 
 }
 
 // teleportPlayerBodyTo moves the player so that their body stands on the
-// given world point.
+// given world point. Whatever walk was under way is dropped: a path left in
+// place would be resumed from the new spot, in a straight line to its next
+// node, through anything in between.
 func (g *Game) teleportPlayerBodyTo(body coords.WorldPos) {
 	pos := body.EntityPos()
-	g.player.MoveController.Stop()
+	mc := g.player.MoveController
+	mc.Stop()
+	mc.Path = nil
+	mc.InterpTicks = 0
+	mc.StartX, mc.StartY = pos.X, pos.Y
+	mc.TargetX, mc.TargetY = pos.X, pos.Y
+	g.player.PathPreview = nil
 	g.player.MoveController.InterpX = pos.X
 	g.player.MoveController.InterpY = pos.Y
 	g.player.TileX = body.TileX()

@@ -168,9 +168,14 @@ func TestLightAt_OffInHubAndFullBright(t *testing.T) {
 	if r, _, _ := g.lightAt(0.5, 0.5); r != ambientLight[0] {
 		t.Errorf("unlit corner r = %v, want ambient %v", r, ambientLight[0])
 	}
-	g.IsInHub = true
+	g.FullBright = true
 	if r, gr, b := g.lightAt(0.5, 0.5); r != 1 || gr != 1 || b != 1 {
-		t.Errorf("hub should be unlit, got %v %v %v", r, gr, b)
+		t.Errorf("full-bright should be unlit, got %v %v %v", r, gr, b)
+	}
+	// The hub sets FullBright so all of it is in view, and is lit all the same.
+	g.IsInHub = true
+	if r, _, _ := g.lightAt(0.5, 0.5); r != hubAmbientLight[0] {
+		t.Errorf("hub corner r = %v, want hub ambient %v", r, hubAmbientLight[0])
 	}
 }
 

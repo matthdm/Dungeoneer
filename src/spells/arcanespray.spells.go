@@ -30,8 +30,23 @@ type ArcaneSpray struct {
 	DmgTimer   float64 // time accumulator for damage ticks
 
 	age      float64
+	power    float64 // 0..1: the cone's light swells as the channel starts and dies when it stops
 	Finished bool
 }
+
+const (
+	sprayPowerUpSec   = 0.12 // seconds for the cone to reach full brightness
+	sprayPowerDownSec = 0.25
+	sprayArcs         = 3 // crackling arcs drawn through the cone each frame
+	sprayArcSegments  = 5
+	sprayMaxParticles = 160
+)
+
+var (
+	sprayViolet = color.NRGBA{R: 150, G: 110, B: 255, A: 255}
+	sprayCyan   = color.NRGBA{R: 120, G: 220, B: 255, A: 255}
+	sprayWhite  = color.NRGBA{R: 235, G: 225, B: 255, A: 255}
+)
 
 type sprayParticle struct {
 	X, Y       float64
@@ -90,6 +105,11 @@ func (as *ArcaneSpray) Update(level *levels.Level, dt float64) {
 		return
 	}
 	as.age += dt
+	if as.Channeling {
+		as.power = math.Min(1, as.power+dt/sprayPowerUpSec)
+	} else {
+		as.power = math.Max(0, as.power-dt/sprayPowerDownSec)
+	}
 
 	// Spawn new particles while channeling.
 	if as.Channeling {
@@ -130,7 +150,7 @@ func (as *ArcaneSpray) Update(level *levels.Level, dt float64) {
 	}
 
 	// Prune dead particles periodically to avoid unbounded growth.
-	if len(as.Particles) > 100 {
+	if len(as.Particles) > sprayMaxParticles {
 		alive := as.Particles[:0]
 		for _, p := range as.Particles {
 			if p.Life < p.MaxLife {
@@ -141,7 +161,7 @@ func (as *ArcaneSpray) Update(level *levels.Level, dt float64) {
 	}
 
 	// Finish when not channeling and all particles are dead.
-	if !as.Channeling && allDead {
+	if !as.Channeling && allDead && as.power <= 0 {
 		as.Finished = true
 	}
 }
@@ -150,26 +170,78 @@ func (as *ArcaneSpray) Draw(screen *ebiten.Image, tileSize int, camX, camY, camS
 	if as.Finished {
 		return
 	}
+	// at projects a world point at body height: the spray leaves the caster's
+	// hands and crosses the bodies in front of them.
+	at := func(wx, wy float64) (float64, float64) {
+		sx, sy := bodyIso(wx, wy, tileSize)
+		return (sx-camX)*camScale + cx, (sy+camY)*camScale + cy
+	}
+	flick := 0.85 + 0.15*math.Sin(as.age*37)
 
-	for _, p := range as.Particles {
+	// On the floor: the cone that is tested (IsInCone), lit from the caster
+	// outward, with its far edge traced so the reach can be read.
+	if as.power > 0 {
+		from, to := as.DirAngle-as.ConeAngle, as.DirAngle+as.ConeAngle
+		fillGroundFan(screen, as.OriginX, as.OriginY, as.Range, from, to, tileSize, camX, camY, camScale, cx, cy, sprayViolet, 0.6*as.power*flick, 0.22*as.power)
+		fillGroundFan(screen, as.OriginX, as.OriginY, as.Range*0.45, from, to, tileSize, camX, camY, camScale, cx, cy, sprayCyan, 0.45*as.power*flick, 0)
+		rim := sprayViolet
+		rim.A = alpha8(0.45 * as.power * flick)
+		const rimSegments = 8
+		px, py := screenCoordsFromWorldTile(as.OriginX+as.Range*math.Cos(from), as.OriginY+as.Range*math.Sin(from), tileSize, camX, camY, camScale, cx, cy)
+		for i := 1; i <= rimSegments; i++ {
+			a := from + (to-from)*float64(i)/rimSegments
+			qx, qy := screenCoordsFromWorldTile(as.OriginX+as.Range*math.Cos(a), as.OriginY+as.Range*math.Sin(a), tileSize, camX, camY, camScale, cx, cy)
+			vector.StrokeLine(screen, float32(px), float32(py), float32(qx), float32(qy), float32(1.5*camScale), rim, true)
+			px, py = qx, qy
+		}
+	}
+
+	// The spray itself: streaks flying out along their own paths, violet at
+	// the hands and cooling to cyan, each with a bright head.
+	for i := range as.Particles {
+		p := &as.Particles[i]
 		if p.Life >= p.MaxLife {
 			continue
 		}
-		fade := 1.0 - p.Life/p.MaxLife
-		col := color.NRGBA{
-			R: uint8(170 + 50*fade),
-			G: uint8(140 + 70*fade),
-			B: 255,
-			A: uint8(220 * fade),
+		life := p.Life / p.MaxLife
+		left := 1 - life
+		tail := math.Min(0.07*p.Speed, p.Speed*p.Life) // tiles; never reaches back past the caster
+		hx, hy := at(p.X, p.Y)
+		tx, ty := at(p.X-p.DirX*tail, p.Y-p.DirY*tail)
+		col := lerpColor(sprayViolet, sprayCyan, life)
+		halo := col
+		halo.A = alpha8(0.3 * left)
+		vector.StrokeLine(screen, float32(tx), float32(ty), float32(hx), float32(hy), float32(4*camScale), halo, true)
+		col.A = alpha8(0.95 * left)
+		vector.StrokeLine(screen, float32(tx), float32(ty), float32(hx), float32(hy), float32(1.4*camScale), col, true)
+		if i%3 == 0 {
+			DrawSoftDot(screen, hx, hy, (2.5+3*left)*camScale, sprayWhite, 0.8*left)
 		}
-
-		sx, sy := bodyIso(p.X, p.Y, tileSize)
-		sx = (sx-camX)*camScale + cx
-		sy = (sy+camY)*camScale + cy
-
-		r := float32(1+fade*1.5) * float32(camScale)
-		vector.DrawFilledCircle(screen, float32(sx), float32(sy), r, col, true)
 	}
+
+	if !as.Channeling {
+		return
+	}
+
+	// Arcs crackle through the cone, re-rolled every frame.
+	ox, oy := at(as.OriginX, as.OriginY)
+	for i := 0; i < sprayArcs; i++ {
+		a := as.DirAngle + (rand.Float64()*2-1)*as.ConeAngle*0.9
+		reach := as.Range * (0.45 + 0.5*rand.Float64())
+		px, py := ox, oy
+		for k := 1; k <= sprayArcSegments; k++ {
+			d := reach * float64(k) / sprayArcSegments
+			jitter := (rand.Float64() - 0.5) * 0.5
+			qx, qy := at(as.OriginX+math.Cos(a)*d-math.Sin(a)*jitter, as.OriginY+math.Sin(a)*d+math.Cos(a)*jitter)
+			strokeGlow(screen, float32(px), float32(py), float32(qx), float32(qy), float32(1.3*camScale), sprayViolet, 0.75*(1-0.6*float64(k)/sprayArcSegments))
+			px, py = qx, qy
+		}
+		DrawSoftDot(screen, px, py, 6*camScale, sprayCyan, 0.6)
+	}
+
+	// The source, at the caster's hands.
+	DrawSoftDot(screen, ox, oy, (16+3*math.Sin(as.age*29))*camScale, sprayViolet, 0.7*as.power)
+	DrawSoftDot(screen, ox, oy, 6*camScale, sprayWhite, 0.9*as.power)
 }
 
 func (as *ArcaneSpray) IsFinished() bool { return as.Finished }
