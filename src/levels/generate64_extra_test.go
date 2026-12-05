@@ -34,21 +34,29 @@ func TestDoorPlacement(t *testing.T) {
 		t.Errorf("expected door tag")
 	}
 	
-	// placeClosedDoorAt
+	// placeClosedDoorAt: with no door sprite loaded it must leave the tile alone
 	placeClosedDoorAt(l, 5, 5, "ew", wss, "crypt", false)
-	if !l.Tiles[5][5].HasTag(tiles.TagDoor) {
-		t.Errorf("expected door tag")
+	if l.Tiles[5][5].HasTag(tiles.TagDoor) || !l.Tiles[5][5].IsWalkable {
+		t.Errorf("expected no door without a door sprite")
 	}
-	
+
 	// throatRegionsConnect
 	regionIDs := make([][]int, 20)
 	for y := range regionIDs {
 		regionIDs[y] = make([]int, 20)
 	}
-	
-	res := throatRegionsConnect(l, image.Point{3, 3}, image.Point{3, 4}, 1, 2, 10, regionIDs, 1)
-	if res {
-		t.Errorf("expected to not find connecting throats because not configured")
+
+	// open ground: adjacent tiles connect
+	if !throatRegionsConnect(l, image.Point{3, 3}, image.Point{3, 4}, 1, 2, 10, regionIDs, 1) {
+		t.Errorf("expected adjacent walkable tiles to connect")
+	}
+
+	// target walled in on all four sides: no connection
+	for _, d := range []image.Point{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		l.Tiles[10+d.Y][10+d.X].IsWalkable = false
+	}
+	if throatRegionsConnect(l, image.Point{3, 4}, image.Point{10, 10}, 1, 2, 400, regionIDs, 2) {
+		t.Errorf("expected a walled-in tile to be unreachable")
 	}
 }
 

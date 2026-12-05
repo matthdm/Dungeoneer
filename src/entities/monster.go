@@ -36,6 +36,7 @@ type Monster struct {
 	TargetX, TargetY float64
 	InterpTicks      int
 	Moving           bool
+	stepTicks        int // length of the step in progress; 0 = MovementDuration
 
 	// Movement logic
 	Path             []pathing.PathNode
@@ -66,6 +67,11 @@ type Monster struct {
 	IsEcho       bool    // true for echo entities; skips loot tables and XP on death
 	EchoLifetime float64 // for HeroEcho: remaining seconds (0 = permanent)
 
+	// DiedFromEffect is set when a damage-over-time effect lands the killing
+	// blow inside Update. The game loop sees it, runs the normal death
+	// handling (XP, gold, loot, kill count) and clears it.
+	DiedFromEffect bool
+
 	IntroFired bool // true after the first-encounter flavor line has fired for this monster's role+biome
 	IsRooted   bool // set by new combat engine (ashbound_chain); blocks movement this frame
 	// TauntTicks > 0 means the monster has been taunted (wardens_medallion): it
@@ -80,6 +86,14 @@ type Monster struct {
 	PendingSpells      []PendingSpellCast   // spell casts to be processed by game loop
 	Effects            EffectHolder         // active buffs/debuffs
 	OnHitEffect        *StatusEffect        // if non-nil, applied to player on melee hit
+
+	// Awareness is the alert state machine (see perception.go). Bosses and
+	// echoes do not use it.
+	Awareness Awareness
+	// Attack is the monster's telegraphed attack and AttackState its progress
+	// (see attack.go). A zero Attack is filled in from Role on first use.
+	Attack      AttackDef
+	AttackState AttackState
 }
 
 const (
@@ -134,10 +148,33 @@ func (m *Monster) Update(player *Player, level *levels.Level) {
 	// Tick status effects.
 	m.Effects.UpdateEffects(1.0/60.0, func(dmg int) {
 		m.HP -= dmg
-		if m.HP <= 0 {
+		if m.HP <= 0 && !m.IsDead {
 			m.IsDead = true
+			m.DyingTicks = 30
+			m.DiedFromEffect = true
 		}
 	})
+	if m.IsDead {
+		return
+	}
+	if m.telegraphs() {
+		m.updateAwareness(player, level)
+		if m.TauntTicks > 0 {
+			// Taunted: drop everything, close on the player and fight in melee.
+			m.TauntTicks--
+			if !m.Committed() {
+				if !m.beginAttackWith(AttackDefForRole("melee", m.AttackRate), player, level) && !m.IsRooted {
+					m.chaseLastKnown(level)
+				}
+			}
+		} else if m.Behavior != nil && !m.IsRooted && !m.Committed() {
+			m.Behavior.Update(m, player, level)
+		}
+		m.UpdateFlashStatus()
+		m.updateAttack(player, level)
+		return
+	}
+	// Bosses and echoes: the older untelegraphed path.
 	if m.TauntTicks > 0 {
 		m.TauntTicks--
 		if !m.IsRooted {
@@ -153,7 +190,11 @@ func (m *Monster) Update(player *Player, level *levels.Level) {
 func (m *Monster) UpdateMovement() {
 	if m.Moving {
 		m.InterpTicks++
-		t := float64(m.InterpTicks) / float64(m.MovementDuration)
+		dur := m.stepTicks
+		if dur <= 0 {
+			dur = m.MovementDuration
+		}
+		t := float64(m.InterpTicks) / float64(dur)
 		if t > 1 {
 			t = 1
 		}
@@ -255,12 +296,123 @@ func (m *Monster) BasicChaseLogic(p *Player, level *levels.Level) {
 	}
 }
 
+// stepToward walks the monster one step along a path to (tx, ty), or to a free
+// tile beside it when adjacent is true (the way to approach something standing
+// on that tile). It reports whether the monster has arrived. An exact
+// destination that cannot be reached counts as arrived, so callers waiting on
+// arrival always move on. Unlike BasicChaseLogic it leaves the interpolation
+// to UpdateMovement and never touches the attack timer.
+func (m *Monster) stepToward(tx, ty int, adjacent bool, level *levels.Level) bool {
+	m.TickCount++
+	m.BobOffset = math.Sin(float64(m.TickCount)*0.15) * 1.5
+	if m.Moving {
+		return false
+	}
+	if m.RecalcCooldown > 0 {
+		m.RecalcCooldown--
+	}
+
+	dist := absi(m.TileX-tx) + absi(m.TileY-ty)
+	if dist == 0 || (adjacent && dist == 1) {
+		m.Path = nil
+		return true
+	}
+
+	// An exact destination is re-pathed whenever it changes; a chase target
+	// only once it has moved more than two tiles, as BasicChaseLogic does.
+	ddx, ddy := m.PathTargetX-tx, m.PathTargetY-ty
+	retarget := ddx != 0 || ddy != 0
+	if adjacent {
+		retarget = ddx*ddx+ddy*ddy > 4
+	}
+	blocked := len(m.Path) > 0 && !level.IsWalkable(m.Path[0].X, m.Path[0].Y)
+	if blocked || ((len(m.Path) == 0 || retarget) && m.RecalcCooldown <= 0) {
+		gx, gy, ok := tx, ty, true
+		if adjacent {
+			gx, gy, ok = m.nearestFreeBeside(tx, ty, level)
+		}
+		m.Path = nil
+		if ok {
+			m.Path = pathing.AStar(level, m.TileX, m.TileY, gx, gy)
+			if len(m.Path) > 0 && m.Path[0].X == m.TileX && m.Path[0].Y == m.TileY {
+				m.Path = m.Path[1:]
+			}
+		}
+		m.PathTargetX, m.PathTargetY = tx, ty
+		m.RecalcCooldown = 15
+		if len(m.Path) == 0 {
+			return !adjacent
+		}
+	}
+	if len(m.Path) == 0 {
+		return false
+	}
+	next := m.Path[0]
+	m.MoveTo(next.X, next.Y)
+	if adjacent && m.charging(dist) {
+		m.stepTicks = m.chargeTicks()
+	}
+	m.Path = m.Path[1:]
+	return false
+}
+
+// Charging: a melee monster that knows where the player is sprints until it
+// is nearly on them, then drops to its normal pace so the wind-up that follows
+// can still be side-stepped. Without it a player who out-ranges and out-walks
+// every enemy is never under pressure.
+const (
+	chargeMinTiles = 3 // sprint while farther than this (Manhattan tiles) from the quarry
+	chargeMinTicks = 8 // fastest sprint step, ticks per tile
+)
+
+// charging reports whether a step toward a quarry dist tiles away is a sprint.
+func (m *Monster) charging(dist int) bool {
+	return dist > chargeMinTiles && m.Attack.Kind == AttackMelee &&
+		m.Awareness.State == AlertEngaged && m.telegraphs()
+}
+
+// chargeTicks is the length of one sprint step: half the normal step.
+func (m *Monster) chargeTicks() int {
+	if d := m.MovementDuration / 2; d > chargeMinTicks {
+		return d
+	}
+	return chargeMinTicks
+}
+
+// nearestFreeBeside returns the walkable tile orthogonally next to (tx, ty)
+// that is closest to the monster.
+func (m *Monster) nearestFreeBeside(tx, ty int, level *levels.Level) (int, int, bool) {
+	bx, by, best := 0, 0, -1
+	for _, d := range [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+		x, y := tx+d[0], ty+d[1]
+		if !level.IsWalkable(x, y) {
+			continue
+		}
+		if dist := absi(m.TileX-x) + absi(m.TileY-y); best < 0 || dist < best {
+			bx, by, best = x, y, dist
+		}
+	}
+	return bx, by, best >= 0
+}
+
+// faceTile turns the monster toward a tile, using the same screen-space rule
+// as MoveTo.
+func (m *Monster) faceTile(x, y int) {
+	deltaIsoX := (x - m.TileX) - (y - m.TileY)
+	if deltaIsoX < 0 {
+		m.LeftFacing = true
+	} else if deltaIsoX > 0 {
+		m.LeftFacing = false
+	}
+}
+
 func (m *Monster) MoveTo(x, y int) {
 	m.StartX = m.InterpX
 	m.StartY = m.InterpY
 	m.TargetX = float64(x)
 	m.TargetY = float64(y)
 	m.InterpTicks = 0
+	m.stepTicks = m.MovementDuration
 	m.Moving = true
 
 	// Update facing direction
@@ -360,6 +512,7 @@ func (m *Monster) UpdateFlashStatus() {
 
 func (m *Monster) TakeDamage(dmg int, markers *[]HitMarker, damageNumbers *[]DamageNumber) bool {
 	m.HP -= dmg
+	m.Awareness.provoked = true
 	if m.HP <= 0 && !m.IsDead {
 		m.IsDead = true
 		m.DyingTicks = 30 // 0.5s fade-out at 60fps

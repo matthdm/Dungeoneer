@@ -6,51 +6,39 @@ import (
 	"math/rand/v2"
 )
 
-// SwarmBehavior makes monsters cluster together and attack as a group.
+// SwarmBehavior makes monsters cluster together and attack as a group. What
+// one member of the pack senses, the whole pack knows.
 type SwarmBehavior struct {
-	Triggered     bool
-	TriggerRadius int
 	WanderCounter int
 }
 
-// NewSwarmBehavior creates a SwarmBehavior with the given trigger radius.
+// NewSwarmBehavior creates a SwarmBehavior. The radius is no longer used:
+// when the monster engages is decided by its Awareness senses.
 func NewSwarmBehavior(triggerRadius int) *SwarmBehavior {
-	return &SwarmBehavior{
-		TriggerRadius: triggerRadius,
-	}
+	return &SwarmBehavior{}
 }
 
 func (s *SwarmBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead || m.Moving {
+	if m.IsDead {
+		return
+	}
+
+	// A sibling in contact with the player puts this one on the same trail.
+	for _, sib := range m.Siblings {
+		if sib != m && sib.hasContact() {
+			m.Awareness.alert(sib.Awareness.LastKnownX, sib.Awareness.LastKnownY)
+			break
+		}
+	}
+
+	if m.alertRoutine(level) || m.Moving {
 		return
 	}
 
 	m.TickCount++
-	m.AttackTick++
 	m.BobOffset = math.Sin(float64(m.TickCount)*0.15) * 1.5
 
-	dx := m.TileX - p.TileX
-	dy := m.TileY - p.TileY
-
-	// Self-trigger on proximity.
-	if !s.Triggered && dx*dx+dy*dy <= s.TriggerRadius*s.TriggerRadius {
-		s.Triggered = true
-	}
-
-	// Propagate trigger to siblings.
-	if !s.Triggered {
-		for _, sib := range m.Siblings {
-			if sib.IsDead {
-				continue
-			}
-			if sb, ok := sib.Behavior.(*SwarmBehavior); ok && sb.Triggered {
-				s.Triggered = true
-				break
-			}
-		}
-	}
-
-	if !s.Triggered {
+	if m.Awareness.State != AlertEngaged {
 		// Wander slowly near group centroid.
 		s.WanderCounter++
 		if s.WanderCounter < 15 {
@@ -61,9 +49,8 @@ func (s *SwarmBehavior) Update(m *Monster, p *Player, level *levels.Level) {
 		return
 	}
 
-	// Triggered: chase player, biased toward siblings.
-	s.chaseWithGroupBias(m, p, level)
-	m.CombatCheck(p)
+	// Engaged: close on the last known tile, biased toward siblings.
+	s.chaseWithGroupBias(m, m.Awareness.LastKnownX, m.Awareness.LastKnownY, level)
 }
 
 // wanderNearGroup moves randomly but stays close to living siblings.
@@ -79,9 +66,15 @@ func (s *SwarmBehavior) wanderNearGroup(m *Monster, level *levels.Level) {
 	}
 }
 
-// chaseWithGroupBias picks the adjacent tile that minimises distance to the
-// player while keeping the monster within a few tiles of siblings.
-func (s *SwarmBehavior) chaseWithGroupBias(m *Monster, p *Player, level *levels.Level) {
+// chaseWithGroupBias picks the adjacent tile that minimises distance to
+// (tx, ty) while keeping the monster within a few tiles of siblings. A monster
+// already beside the target stays put, so it stands still long enough to
+// attack.
+func (s *SwarmBehavior) chaseWithGroupBias(m *Monster, tx, ty int, level *levels.Level) {
+	dist := absi(m.TileX-tx) + absi(m.TileY-ty)
+	if dist <= 1 {
+		return
+	}
 	// Compute centroid of living siblings.
 	cx, cy := float64(m.TileX), float64(m.TileY)
 	count := 1.0
@@ -104,7 +97,7 @@ func (s *SwarmBehavior) chaseWithGroupBias(m *Monster, p *Player, level *levels.
 			continue
 		}
 		// Weighted score: mostly player distance, slight bias toward centroid.
-		pDist := math.Abs(float64(nx-p.TileX)) + math.Abs(float64(ny-p.TileY))
+		pDist := math.Abs(float64(nx-tx)) + math.Abs(float64(ny-ty))
 		gDist := math.Abs(float64(nx)-cx) + math.Abs(float64(ny)-cy)
 		score := pDist + gDist*0.3
 		if score < best {
@@ -115,5 +108,8 @@ func (s *SwarmBehavior) chaseWithGroupBias(m *Monster, p *Player, level *levels.
 	}
 	if bestX != m.TileX || bestY != m.TileY {
 		m.MoveTo(bestX, bestY)
+		if m.charging(dist) {
+			m.stepTicks = m.chargeTicks()
+		}
 	}
 }

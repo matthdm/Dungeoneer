@@ -60,6 +60,12 @@ func (t *Transition) Active() bool {
 	return t.state != transStateIdle
 }
 
+// Leaving returns true while the screen is fading out to, or holding on, black
+// before the midpoint callback's new scene is revealed.
+func (t *Transition) Leaving() bool {
+	return t.state == transStateFadeOut || t.state == transStateHold
+}
+
 // Update advances the transition. dt is delta time in seconds.
 func (t *Transition) Update(dt float64) {
 	if t.state == transStateIdle {

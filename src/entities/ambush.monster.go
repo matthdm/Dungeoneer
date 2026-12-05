@@ -7,16 +7,15 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
-type AmbushBehavior struct {
-	Triggered     bool
-	TriggerRadius int
-}
+// AmbushBehavior lies dormant until the monster's senses pick the player up,
+// then chases. Once it has lost the player and walked home it lies dormant
+// again.
+type AmbushBehavior struct{}
 
+// NewAmbushBehavior creates an AmbushBehavior. The radius is no longer used:
+// when the monster wakes is decided by its Awareness senses.
 func NewAmbushBehavior(radius int) *AmbushBehavior {
-	return &AmbushBehavior{
-		TriggerRadius: radius,
-		Triggered:     false,
-	}
+	return &AmbushBehavior{}
 }
 
 // CreateAmbushMonster constructs an ambush monster at the given coordinates
@@ -127,22 +126,11 @@ func NewStatueMonster(ss *sprites.SpriteSheet) []*Monster {
 }
 
 func (b *AmbushBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead {
+	if m.IsDead || m.alertRoutine(level) {
 		return
 	}
-
-	if !b.Triggered {
-		// Check if player is close enough to activate
-		dx := m.TileX - p.TileX
-		dy := m.TileY - p.TileY
-		distSq := dx*dx + dy*dy
-		if distSq <= b.TriggerRadius*b.TriggerRadius {
-			b.Triggered = true
-		} else {
-			return // stay dormant
-		}
+	if m.Awareness.State == AlertIdle {
+		return // dormant
 	}
-
-	// Once triggered, behave like an aggressive chaser
-	m.BasicChaseLogic(p, level)
+	m.chaseLastKnown(level)
 }

@@ -68,6 +68,7 @@ func (g *Game) collectTileRenderables(scale, cx, cy float64) []Renderable {
 			if !inFOV && !wasSeen {
 				continue
 			}
+			lr, lg, lb := g.tileLight(x, y)
 			for _, s := range tile.Sprites {
 				if isFloorSprite(strings.ToLower(s.ID)) {
 					continue
@@ -75,9 +76,14 @@ func (g *Game) collectTileRenderables(scale, cx, cy float64) []Renderable {
 				op := g.getDrawOp(xi, yi, scale, cx, cy)
 				if !inFOV && wasSeen {
 					op.ColorScale.Scale(0.2, 0.2, 0.2, 1.0)
-				} else if inFOV && tile.HasTag(tiles.TagVarnArena) {
-					// Placeholder chain-wall tint: cold blue. Replace when chain wall art ships.
-					op.ColorScale.Scale(0.72, 0.85, 1.15, 1.0)
+				} else {
+					if !isLightProp(s.ID) { // a flame is not dimmed by the dark around it
+						op.ColorScale.Scale(lr, lg, lb, 1.0)
+					}
+					if tile.HasTag(tiles.TagVarnArena) {
+						// Placeholder chain-wall tint: cold blue. Replace when chain wall art ships.
+						op.ColorScale.Scale(0.72, 0.85, 1.15, 1.0)
+					}
 				}
 				weight := depthWeightForSprite(s.ID)
 				out = append(out, Renderable{
@@ -122,7 +128,8 @@ func (g *Game) collectItemDropRenderables(scale, cx, cy float64) []Renderable {
 		phase := 0.8 + 0.2*math.Sin(float64(time.Now().UnixNano()%1e9)/1e9*2*math.Pi)
 		if inFOV {
 			p := float32(phase)
-			op.ColorScale.Scale(p, p, p, 1)
+			lr, lg, lb := g.tileLight(d.TileX, d.TileY)
+			op.ColorScale.Scale(p*lr, p*lg, p*lb, 1)
 		} else if wasSeen {
 			op.ColorScale.Scale(0.2, 0.2, 0.2, 1)
 		}
@@ -214,7 +221,8 @@ func (g *Game) collectChestRenderables(scale, cx, cy float64) []Renderable {
 		// Tint by variant when in FOV; dim when only seen.
 		if inFOV {
 			r, gv, b := chestTint(c.Variant, c.Opened)
-			op.ColorScale.Scale(r, gv, b, 1)
+			lr, lg, lb := g.tileLight(c.TileX, c.TileY)
+			op.ColorScale.Scale(r*lr, gv*lg, b*lb, 1)
 		} else {
 			op.ColorScale.Scale(0.2, 0.2, 0.2, 1)
 		}
@@ -300,8 +308,16 @@ func (g *Game) collectMonsterRenderables(scale, cx, cy float64) []Renderable {
 		op.GeoM.Translate(-g.camX, g.camY)
 		op.GeoM.Scale(scale, scale)
 		op.GeoM.Translate(cx, cy)
+		if !m.IsEcho {
+			lr, lg, lb := g.lightAt(m.BodyX(), m.BodyY())
+			op.ColorScale.Scale(lr, lg, lb, 1)
+		}
 		if m.FlashTicksLeft > 0 {
 			op.ColorScale.Scale(1, 1, 1, 0.7)
+		}
+		// Winding up an attack: redden as the strike approaches.
+		if w := float32(m.WindupProgress()); w > 0 {
+			op.ColorScale.Scale(1, 1-0.55*w, 1-0.55*w, 1)
 		}
 		if m.IsEcho {
 			// Ghost tint: blue-purple, alpha ~0.6 with 2 Hz flicker.
@@ -348,6 +364,8 @@ func (g *Game) collectNPCRenderables(scale, cx, cy float64) []Renderable {
 		op.GeoM.Translate(-g.camX, g.camY)
 		op.GeoM.Scale(scale, scale)
 		op.GeoM.Translate(cx, cy)
+		lr, lg, lb := g.lightAt(n.Pos().BodyCenter().X, n.Pos().BodyCenter().Y)
+		op.ColorScale.Scale(lr, lg, lb, 1)
 		out = append(out, Renderable{
 			Image:       n.Sprite,
 			Options:     op,

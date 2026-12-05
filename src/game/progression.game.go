@@ -1,6 +1,7 @@
 package game
 
 import (
+	"fmt"
 	"dungeoneer/audio"
 	"dungeoneer/entities"
 	"dungeoneer/items"
@@ -45,12 +46,25 @@ func (g *Game) awardGold(m *entities.Monster) {
 	}
 }
 
+// levelUpHealPct is the share of max HP restored on gaining a level.
+const levelUpHealPct = 40
+
 func (g *Game) awardEXP(m *entities.Monster) {
 	if g.player == nil || m == nil {
 		return
 	}
 	exp := progression.CalculateEXPReward(m.Level, g.player.Level)
+	before := g.player.Level
 	g.player.AddEXP(exp)
+	if g.player.Level > before {
+		// A level is a reward the player should feel: restore some health,
+		// refill mana, and point at the stat points, which were easy to never
+		// notice.
+		g.player.Heal(g.player.MaxHP * levelUpHealPct / 100)
+		g.player.Mana = g.player.MaxMana
+		g.pendingToasts = append(g.pendingToasts,
+			fmt.Sprintf("Level %d! %d stat points to spend (H)", g.player.Level, g.player.UnspentPoints))
+	}
 }
 
 // handleMonsterDeath handles all consequences of a monster dying:

@@ -765,6 +765,15 @@ func connectKNN(pts []image.Point, k int) []edge {
 	for e := range m {
 		es = append(es, e)
 	}
+	// Map order is random. Without a fixed order here the same seed built a
+	// different floor every time, and a resumed run (which regenerates its
+	// floor from the saved seed) came back on a different layout.
+	sort.Slice(es, func(a, b int) bool {
+		if es[a].A != es[b].A {
+			return es[a].A < es[b].A
+		}
+		return es[a].B < es[b].B
+	})
 	return es
 }
 

@@ -31,13 +31,33 @@ func TestGenerateForgottenSanctuary(t *testing.T) {
 		}
 	}
 
-	// Verify diagonal water path blocks walkability (except for the bridge)
-	for i := 2; i < w-2; i++ {
-		isBridge := (i >= w/2-2 && i <= w/2+1)
-		tile := level.Tiles[i][i]
-		
-		if !isBridge && tile.IsWalkable {
-			t.Errorf("Water tile at (%d, %d) should not be walkable", i, i)
+	// Verify the holy water pools block walkability
+	waterTiles := 0
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			tile := level.Tiles[y][x]
+			if !tile.HasSpriteID("EnchantedWater") {
+				continue
+			}
+			waterTiles++
+			if tile.IsWalkable {
+				t.Errorf("Water tile at (%d, %d) should not be walkable", x, y)
+			}
 		}
+	}
+	if waterTiles == 0 {
+		t.Error("Expected holy water pools at the ends of the East/West arms, found none")
+	}
+
+	// One pool at each end of the East/West arm
+	for _, p := range [][2]int{{21, 10}, {10, 21}} {
+		if !level.Tiles[p[1]][p[0]].HasSpriteID("EnchantedWater") {
+			t.Errorf("Expected water at (%d, %d)", p[0], p[1])
+		}
+	}
+
+	// Open floor of the central altar room stays walkable
+	if !level.Tiles[13][16].IsWalkable {
+		t.Error("Floor tile at (16, 13) should be walkable")
 	}
 }

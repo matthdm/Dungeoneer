@@ -39,6 +39,10 @@ var menuStart = time.Now()
 var controlToggle bool = false
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.Auto != nil {
+		start := time.Now()
+		defer func() { g.Auto.afterDraw(screen, time.Since(start)) }()
+	}
 	cx, cy := float64(g.w/2), float64(g.h/2)
 
 	// Ensure background is fully opaque black for screenshots
@@ -94,10 +98,12 @@ func (g *Game) Draw(screen *ebiten.Image) {
 	if g.State != StateOptions && g.ControlsMenu != nil && g.ControlsMenu.IsVisible() {
 		g.ControlsMenu.Draw(screen)
 	}
-	if !controlToggle {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf(constants.DEBUG_TEMPLATE, ebiten.ActualFPS(), ebiten.ActualTPS(), g.camScale, g.camX, g.camY))
-	} else {
-		ebitenutil.DebugPrint(screen, fmt.Sprintf(constants.DEBUG_BINDS_TEMPLATE))
+	if g.ShowDebugText {
+		if !controlToggle {
+			ebitenutil.DebugPrint(screen, fmt.Sprintf(constants.DEBUG_TEMPLATE, ebiten.ActualFPS(), ebiten.ActualTPS(), g.camScale, g.camX, g.camY))
+		} else {
+			ebitenutil.DebugPrint(screen, fmt.Sprintf(constants.DEBUG_BINDS_TEMPLATE))
+		}
 	}
 
 	if g.hintTimer > 0 {
@@ -239,12 +245,15 @@ func (g *Game) drawPlaying(screen *ebiten.Image, cx, cy float64) {
 		target.Clear()
 		scale = 1
 	}
+	g.updateLighting()
 	g.drawFloorTiles(target, scale, cx, cy)
 	g.drawPathPreview(target, scale, cx, cy)
+	g.drawEnemyGroundCues(target, scale, cx, cy)
 	renderables := g.collectRenderables(scale, cx, cy)
 	for _, r := range renderables {
 		target.DrawImage(r.Image, r.Options)
 	}
+	g.drawEnemyAlertCues(target, scale, cx, cy)
 	g.drawSpells(target, scale, cx, cy)
 	g.drawVoidboundAura(target, scale, cx, cy)
 	g.drawMonsterProjectiles(target, scale, cx, cy)
@@ -731,6 +740,7 @@ func (g *Game) drawFloorTiles(target *ebiten.Image, scale, cx, cy float64) {
 				continue
 			}
 
+			lr, lg, lb := g.tileLight(x, y)
 			for _, s := range tile.Sprites {
 				if !isFloorSprite(strings.ToLower(s.ID)) {
 					continue
@@ -738,6 +748,8 @@ func (g *Game) drawFloorTiles(target *ebiten.Image, scale, cx, cy float64) {
 				op := g.getDrawOp(xi, yi, scale, cx, cy)
 				if !inFOV && wasSeen {
 					op.ColorScale.Scale(0.2, 0.2, 0.2, 1.0)
+				} else {
+					op.ColorScale.Scale(lr, lg, lb, 1.0)
 				}
 				target.DrawImage(s.Image, op)
 			}

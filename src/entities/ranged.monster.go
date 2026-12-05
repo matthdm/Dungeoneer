@@ -8,25 +8,36 @@ import (
 type RangedBehavior struct {
 	AttackRange   int // max tiles to shoot from
 	FleeRange     int // retreat if player closer than this
-	Triggered     bool
-	TriggerRadius int
-	ShootCooldown int // ticks between shots
-	ShootCounter  int
 	ProjectileDmg int // overridden by monster Damage if 0
 }
 
-// NewRangedBehavior creates a RangedBehavior with sensible defaults.
+// NewRangedBehavior creates a RangedBehavior with sensible defaults. The
+// radius is no longer used: when the monster engages is decided by its
+// Awareness senses.
 func NewRangedBehavior(triggerRadius int) *RangedBehavior {
 	return &RangedBehavior{
-		AttackRange:   6,
-		FleeRange:     2,
-		TriggerRadius: triggerRadius,
-		ShootCooldown: 60,
+		AttackRange: 8, // the player's own reach: a ranged enemy answers fire
+		FleeRange:   2,
 	}
 }
 
 func (r *RangedBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead || m.Moving {
+	if m.IsDead || m.alertRoutine(level) {
+		return
+	}
+	if m.Awareness.State != AlertEngaged || m.Moving {
+		return
+	}
+	if m.Attack.Kind != AttackProjectile {
+		m.Attack = AttackDefForRole("ranged", m.AttackRate)
+	}
+	m.Attack.StartRange = float64(r.AttackRange)
+	m.Attack.Damage = r.ProjectileDmg
+
+	// Chasing a memory, or close enough to hear the player but with a wall in
+	// the way: close in until there is a line to fire along.
+	if !m.Awareness.sensed || !m.hasLineTo(p, level) {
+		m.chaseLastKnown(level)
 		return
 	}
 
@@ -34,42 +45,20 @@ func (r *RangedBehavior) Update(m *Monster, p *Player, level *levels.Level) {
 	// positions on screen, not lagging integer tile coords.
 	dist := m.Pos().DistTo(p.Pos())
 
-	// Trigger check.
-	if !r.Triggered {
-		if dist <= float64(r.TriggerRadius) {
-			r.Triggered = true
-		} else {
-			return
-		}
-	}
-
-	r.ShootCounter++
-
 	// Too close — retreat.
 	if dist < float64(r.FleeRange) {
 		r.retreat(m, p, level)
 		return
 	}
 
-	// In range — shoot.
+	// In range — wind up a shot.
 	if dist <= float64(r.AttackRange) {
-		if r.ShootCounter >= r.ShootCooldown {
-			r.ShootCounter = 0
-			dmg := r.ProjectileDmg
-			if dmg == 0 {
-				dmg = m.Damage
-			}
-			// Body to body, in world space: the same points HitsPlayer tests
-			// against and the same points the projectile is drawn between.
-			from, to := m.Pos().BodyCenter(), p.Pos().BodyCenter()
-			proj := NewMonsterProjectile(from.X, from.Y, to.X, to.Y, 0.15, dmg)
-			m.PendingProjectiles = append(m.PendingProjectiles, proj)
-		}
+		m.BeginAttack(p, level)
 		return
 	}
 
 	// Out of range — chase to get in range.
-	m.BasicChaseLogic(p, level)
+	m.chaseLastKnown(level)
 }
 
 // retreat tries to move the monster away from the player.
@@ -94,4 +83,3 @@ func (r *RangedBehavior) retreat(m *Monster, p *Player, level *levels.Level) {
 		m.MoveTo(bestX, bestY)
 	}
 }
-

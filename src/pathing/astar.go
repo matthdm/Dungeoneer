@@ -70,6 +70,12 @@ func AStar(level *levels.Level, startX, startY, goalX, goalY int) []PathNode {
 	if goalX < 0 || goalY < 0 || goalX >= level.W || goalY >= level.H {
 		return nil
 	}
+	// A goal that cannot be stood on is never reached, and proving that the
+	// slow way means searching every tile the start can reach. The cursor
+	// rests on walls and closed doors all the time, so say no straight away.
+	if (goalX != startX || goalY != startY) && !level.IsWalkable(goalX, goalY) {
+		return nil
+	}
 	// Note: `open` is a simple slice of *Node. This code scans the slice to
 	// find the smallest FCost which is O(n) per extraction. Switching to a
 	// priority queue (binary heap) avoids this linear scan and is recommended

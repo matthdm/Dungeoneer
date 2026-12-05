@@ -23,16 +23,23 @@ Plans ready to be picked up next. Top of list = next active. When the active pla
 | # | Plan | Size | Depends On | Notes |
 |---|------|------|------------|-------|
 | 1 | `W1-web-desktop-deploy.md` | Medium | — | Chrome (WASM) build alongside the Windows build from one codebase: embed read-only data (`src/gamedata`), build-tagged save storage with a `localStorage` backend (`src/storage`), web bundle + CI. **In progress since 2026-10-08 at Matthew's request, alongside the Active plan above:** Phases 1–3 and 5 code-complete and uncommitted (embedding, storage, web bundle, CI workflow); boots and saves in headless Chrome. Open: manual Chrome playtest (Phase 4), itch.io upload, first CI run, main-menu Exit entry on web (see the plan's Open questions). |
-| 2 | `8A-item-sets.md` | Large | — | Set registry, set bonuses (2-piece and 3-piece), tooltip + HUD UI. 3 starter sets: Stormcaller, Fractalist, Chainbreaker. Not yet started (drafted 2026-04-30 only) — was incorrectly marked Active while unstarted; demoted here until Void Rift pilot completes. |
-| 3 | `8B-hub-shop-upgrades.md` | Large | `8A` | Shop NPC, upgrade station, 8 starter upgrades. |
-| 4 | `9A-polish-transitions-camera.md` | Small | `8B` | Fade transitions, screen shake, boss intro pan. |
-| 5 | `9B-polish-visual-effects.md` | Medium | `9A` | Particle system, damage numbers, death fades. |
-| 6 | `9C-polish-audio.md` | Medium | `9B` | Audio engine, SFX hookups, music, volume wiring. |
-| 7 | `9D-polish-hud-navigation.md` | Small | `9A` | Minimap, floor indicator, status effect icons. |
-| 8 | `10A-additional-npcs.md` | XL | `9D`, `9C` | Seris, Mira, Kael — full arcs + boss fights. |
-| 9 | `10B-abaddon-meta-narrative.md` | Large | `10A` | Abaddon, alignment system, endgame dialogue. |
-| 10 | `10C-world-expansion.md` | Large | `10B` | 4 new biomes, hub evolution, cross-NPC dialogue. |
-| 11 | `11A-glyph-language.md` | Large | `10C`, `10B` | NG+ glyph cipher system — inscription stones, fragment items, codex UI, 25–30 authored shrine messages. |
+| 2 | `AI1-enemy-senses-telegraphs.md` | Large | — | Enemy senses and telegraphed attacks: line-of-sight and hearing, notice → engage → search → return states, wind-up before every regular enemy attack, on-screen cues. First of four planned enemy-AI plans (AI2 tactics, AI3 character, AI4 Living Dungeon hooks are not drafted). Drafted 2026-10-08 at Matthew's request. **In progress since 2026-10-08:** Phases 0–4 code-complete and uncommitted (senses, behaviours, telegraphed attacks, cues; biome casters now cast); build, wasm build, `go test ./...` and `benchmarker --check` pass. Open: the game has not been launched since, so the cues are unseen and Phase 5 (playtest and tuning) is untouched. Swarm enemies now deal damage where before they dealt none. |
+| — | `PT1-playtest-fixes.md` | Medium | — | Playtest-driven bug and feel fixes plus the `-autoplay` bot. **In progress since 2026-12-04 at Matthew's request, alongside the plans above:** 14 fixes code-complete and uncommitted (runs started with no abilities, upgrades applied twice, floor skipping, world not pausing in dialogue, doors, boss camera, healing); all tests, wasm build and `benchmarker --check` pass. Open: human playtest, difficulty tuning, Matthew's call on how artifacts are acquired. |
+| — | `FP1-fun-pass.md` | Medium | `PT1` | Fun pass, first three of Matthew's five requests. **In progress since 2026-12-04, code-complete and unit-tested, no human playtest:** enemy pressure (melee charge, call-out to nearby enemies, ranged reach, steeper HP/damage scaling), room decoration and per-tile torch lighting, one stair-linked vault per floor. Also fixes floor generation not being repeatable for a seed. Not started: skill synergies, spell/menu polish, lore in the game. **Matthew playtested Parts 2 and 3 on 2026-12-04:** torches thinned, moved to walls and made walkable; the vault moved off the floor's grid into a level of its own. Re-playtest open. |
+| — | `SY1-skill-synergies.md` | Medium | `FP1` | Fun pass request 1, second half: marks one domain leaves that another detonates. **Drafted 2026-12-04, design awaiting Matthew's approval; nothing implemented.** |
+| — | `VP1-spell-menu-polish.md` | Large | `FP1` | Fun pass request 4, plus a "depth" phase (contact shadows, body shadows, torch glow, tall walls, parallax) added after Matthew asked how to make the game less flat. **Drafted 2026-12-04; nothing implemented.** Overlaps `9A`–`9D`, which it does not repeat. |
+| — | `LR1-lore-in-game.md` | Medium | `FP1` | Fun pass request 5: readable lore objects on floors, read-on-find, about 40 more entries from `design-docs/lore/`, bestiary and artifact pages. **Drafted 2026-12-04; nothing implemented.** |
+| — | `LG1-level-generator-rework.md` | Large | `FP1` | Reworked level generator. **Drafted 2026-12-04 as options only; needs Matthew to say what is wrong with today's floors before it can be planned.** |
+| 3 | `8A-item-sets.md` | Large | — | Set registry, set bonuses (2-piece and 3-piece), tooltip + HUD UI. 3 starter sets: Stormcaller, Fractalist, Chainbreaker. Not yet started (drafted 2026-04-30 only) — was incorrectly marked Active while unstarted; demoted here until Void Rift pilot completes. |
+| 4 | `8B-hub-shop-upgrades.md` | Large | `8A` | Shop NPC, upgrade station, 8 starter upgrades. |
+| 5 | `9A-polish-transitions-camera.md` | Small | `8B` | Fade transitions, screen shake, boss intro pan. |
+| 6 | `9B-polish-visual-effects.md` | Medium | `9A` | Particle system, damage numbers, death fades. |
+| 7 | `9C-polish-audio.md` | Medium | `9B` | Audio engine, SFX hookups, music, volume wiring. |
+| 8 | `9D-polish-hud-navigation.md` | Small | `9A` | Minimap, floor indicator, status effect icons. |
+| 9 | `10A-additional-npcs.md` | XL | `9D`, `9C` | Seris, Mira, Kael — full arcs + boss fights. |
+| 10 | `10B-abaddon-meta-narrative.md` | Large | `10A` | Abaddon, alignment system, endgame dialogue. |
+| 11 | `10C-world-expansion.md` | Large | `10B` | 4 new biomes, hub evolution, cross-NPC dialogue. |
+| 12 | `11A-glyph-language.md` | Large | `10C`, `10B` | NG+ glyph cipher system — inscription stones, fragment items, codex UI, 25–30 authored shrine messages. |
 
 ### Backlog (schedule when triggered)
 

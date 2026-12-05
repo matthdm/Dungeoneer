@@ -82,6 +82,18 @@ var encounterTemplates = []EncounterTemplate{
 	},
 }
 
+// Regular-enemy scaling: a biome's BaseHP and BaseDamage are multiplied by
+// base + difficulty*ramp, where difficulty runs from 0 on the first floor to 1
+// on the last. These are the difficulty knobs for regular enemies. They were
+// 1.0+0.5d (HP) and 1.0+0.3d (damage) until 2026-12-04, when the playtest bot
+// was losing about a quarter of its health per floor.
+const (
+	enemyHPBase  = 1.25
+	enemyHPRamp  = 1.0
+	enemyDmgBase = 1.25
+	enemyDmgRamp = 0.75
+)
+
 // enemyBudget returns the max enemies for a floor.
 func enemyBudget(floorNumber int) int {
 	b := 8 + floorNumber*3
@@ -246,6 +258,9 @@ func (g *Game) spawnEncounterMonsters(ctx FloorContext) {
 	if g.ExitEntity != nil {
 		occupied[[2]int{g.ExitEntity.TileX, g.ExitEntity.TileY}] = true
 	}
+	if g.Vault != nil {
+		occupied[[2]int{g.Vault.Link.AX, g.Vault.Link.AY}] = true
+	}
 
 	// Mark tiles near player as off-limits.
 	for dy := -3; dy <= 3; dy++ {
@@ -330,8 +345,8 @@ func (g *Game) spawnTemplateInRoom(tmpl *EncounterTemplate, room *levels.Room, c
 				behaviorStr = enemyDef.Behavior
 			}
 
-			hpScale := 1.0 + ctx.Difficulty*0.5
-			dmgScale := 1.0 + ctx.Difficulty*0.3
+			hpScale := enemyHPBase + ctx.Difficulty*enemyHPRamp
+			dmgScale := enemyDmgBase + ctx.Difficulty*enemyDmgRamp
 
 			m := &entities.Monster{
 				Name:             enemyDef.Name,

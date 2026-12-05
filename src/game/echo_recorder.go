@@ -92,7 +92,7 @@ func (r *EchoRecorder) Finalize(cause string, floor int, x, y float64, equippedI
 	}
 
 	// Register and evict oldest if over cap.
-	meta.EchoFiles = append(meta.EchoFiles, path)
+	meta.EchoFiles = dedupeStrings(append(meta.EchoFiles, path))
 	if len(meta.EchoFiles) > echoMaxRuns {
 		oldest := meta.EchoFiles[0]
 		meta.EchoFiles = meta.EchoFiles[1:]

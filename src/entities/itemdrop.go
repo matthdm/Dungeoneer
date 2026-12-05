@@ -8,6 +8,10 @@ import (
 
 // ItemDrop represents an item lying on a level tile.
 type ItemDrop struct {
+	// Dropped marks an item the player threw out of the inventory. It is only
+	// picked up again by walking onto its tile, never by the loot radius, or
+	// it would jump straight back into the bag.
+	Dropped bool
 	TileX, TileY int
 	Item         items.Item
 }

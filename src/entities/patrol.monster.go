@@ -10,39 +10,34 @@ type PatrolWaypoint struct {
 	X, Y int
 }
 
-// PatrolBehavior walks between waypoints, then chases when the player is near.
+// PatrolBehavior walks between waypoints until the monster's senses pick the
+// player up, then chases. After losing the player and walking home it takes
+// up the route again.
 type PatrolBehavior struct {
-	Waypoints     []PatrolWaypoint
-	CurrentWP     int
-	Triggered     bool
-	TriggerRadius int
-	PauseTicks    int // wait at each waypoint
-	PauseCounter  int
+	Waypoints    []PatrolWaypoint
+	CurrentWP    int
+	PauseTicks   int // wait at each waypoint
+	PauseCounter int
 }
 
-// NewPatrolBehavior creates a PatrolBehavior with the given trigger radius.
+// NewPatrolBehavior creates a PatrolBehavior. The radius is no longer used:
+// when the monster engages is decided by its Awareness senses.
 // Waypoints should be set by the encounter spawner after creation.
 func NewPatrolBehavior(triggerRadius int) *PatrolBehavior {
 	return &PatrolBehavior{
-		TriggerRadius: triggerRadius,
-		PauseTicks:    30,
+		PauseTicks: 30,
 	}
 }
 
 func (pb *PatrolBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead || m.Moving {
+	if m.IsDead || m.alertRoutine(level) {
 		return
 	}
-
-	// Trigger check.
-	dx := m.TileX - p.TileX
-	dy := m.TileY - p.TileY
-	if !pb.Triggered && dx*dx+dy*dy <= pb.TriggerRadius*pb.TriggerRadius {
-		pb.Triggered = true
+	if m.Awareness.State == AlertEngaged {
+		m.chaseLastKnown(level)
+		return
 	}
-
-	if pb.Triggered {
-		m.BasicChaseLogic(p, level)
+	if m.Moving {
 		return
 	}
 

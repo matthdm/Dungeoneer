@@ -62,6 +62,74 @@ func migrateMetaSave(m *MetaSave) {
 	if m.Version < 1 {
 		m.Version = 1
 	}
+	for _, id := range StarterArtifacts {
+		m.UnlockArtifact(id)
+	}
+	m.fillEmptyLoadout()
+	m.EchoFiles = dedupeStrings(m.EchoFiles)
+}
+
+// StarterArtifacts are the artifacts every save owns from the first run: the
+// mage's basic attack, channel and blink, and one real spell. Without them a
+// new player's collection is empty, the loadout screen has nothing to offer,
+// and the run starts with no abilities at all.
+var StarterArtifacts = []string{
+	"item_2_44", // Grey Wizard Hat → arcane_bolt (basic attack)
+	"item_0_2",  // Arcane Emblem → arcane_spray
+	"item_0_9",  // Sapphire Amulet → blink
+	"item_2_24", // Fireball Emblem → fireball
+}
+
+// HasArtifact reports whether the artifact is in the collection.
+func (m *MetaSave) HasArtifact(id string) bool {
+	for _, owned := range m.ArtifactCollection {
+		if owned == id {
+			return true
+		}
+	}
+	return false
+}
+
+// UnlockArtifact adds an artifact to the permanent collection. It reports
+// whether the artifact was new.
+func (m *MetaSave) UnlockArtifact(id string) bool {
+	if id == "" || m.HasArtifact(id) {
+		return false
+	}
+	m.ArtifactCollection = append(m.ArtifactCollection, id)
+	return true
+}
+
+// fillEmptyLoadout gives a save that has never chosen a loadout the starter
+// artifacts, so pressing Begin Run without touching the screen still starts a
+// playable build. A loadout the player has edited is left alone.
+func (m *MetaSave) fillEmptyLoadout() {
+	for _, id := range m.ArtifactLoadout {
+		if id != "" {
+			return
+		}
+	}
+	for i, id := range StarterArtifacts {
+		if i < len(m.ArtifactLoadout) {
+			m.ArtifactLoadout[i] = id
+		}
+	}
+}
+
+// dedupeStrings removes repeated entries, keeping the first of each.
+func dedupeStrings(in []string) []string {
+	if len(in) < 2 {
+		return in
+	}
+	seen := make(map[string]bool, len(in))
+	out := in[:0]
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // LoadMeta reads the meta save file, returning defaults if it doesn't exist.

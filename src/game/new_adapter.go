@@ -24,6 +24,7 @@ type NewCombatAdapter struct {
 	slotTrans [6]int
 
 	burnParticleTimer float64 // seconds until next burn particle burst on target
+	approachCooldown  int     // ticks until the walk-to-target path may be re-planned
 }
 
 // BarCooldown returns the engine cooldown remaining for a spell-bar slot, and
@@ -91,6 +92,12 @@ func (a *NewCombatAdapter) HandleTargetNearest(g *Game) {
 	bestDistSq := -1.0
 	for _, m := range g.Monsters {
 		if m == nil || m.IsDead {
+			continue
+		}
+		// Only what is on screen and in view: the old nearest-by-distance pick
+		// locked onto monsters behind walls and sent the player walking across
+		// the map toward something they had never seen.
+		if !g.isTileVisible(m.TileX, m.TileY) {
 			continue
 		}
 		dx := m.InterpX - px
@@ -336,8 +343,17 @@ func (a *NewCombatAdapter) ProcessTick(g *Game, dt float64) {
 
 	// 4. Move toward target if out of range and auto-attacking.
 	movingIntoRange := false
+	if a.approachCooldown > 0 {
+		a.approachCooldown--
+	}
 	if m != nil && g.IsAutoAttacking && !inRange {
 		movingIntoRange = true
+	}
+	// Re-plan the approach a few times a second, not every tick: when the
+	// target cannot be reached (behind a shut door) each failed search walks
+	// the whole floor, and sixty of those a second was a visible stutter.
+	if movingIntoRange && a.approachCooldown <= 0 {
+		a.approachCooldown = 10
 		path := pathing.AStar(g.currentLevel, g.player.TileX, g.player.TileY, m.TileX, m.TileY)
 		if len(path) > 0 {
 			stopIdx := len(path) - 1

@@ -15,28 +15,39 @@ type PendingSpellCast struct {
 
 // CasterBehavior keeps distance and casts spells (fireballs) at the player.
 type CasterBehavior struct {
-	AttackRange   int
-	FleeRange     int
-	Triggered     bool
-	TriggerRadius int
-	CastCooldown  int // ticks between casts
-	CastCounter   int
-	SpellName     string // "fireball" etc.
+	AttackRange int
+	FleeRange   int
+	SpellName   string // "fireball" etc.
 }
 
-// NewCasterBehavior creates a CasterBehavior with sensible defaults.
+// NewCasterBehavior creates a CasterBehavior with sensible defaults. The
+// radius is no longer used: when the monster engages is decided by its
+// Awareness senses.
 func NewCasterBehavior(triggerRadius int) *CasterBehavior {
 	return &CasterBehavior{
-		AttackRange:   7,
-		FleeRange:     3,
-		TriggerRadius: triggerRadius,
-		CastCooldown:  90, // ~1.5 seconds between casts
-		SpellName:     "fireball",
+		AttackRange: 8,
+		FleeRange:   3,
+		SpellName:   "fireball",
 	}
 }
 
 func (c *CasterBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead || m.Moving {
+	if m.IsDead || m.alertRoutine(level) {
+		return
+	}
+	if m.Awareness.State != AlertEngaged || m.Moving {
+		return
+	}
+	if m.Attack.Kind != AttackSpell {
+		m.Attack = AttackDefForRole("caster", m.AttackRate)
+	}
+	m.Attack.StartRange = float64(c.AttackRange)
+	m.Attack.SpellName = c.SpellName
+
+	// Chasing a memory, or close enough to hear the player but with a wall in
+	// the way: close in until there is a line to fire along.
+	if !m.Awareness.sensed || !m.hasLineTo(p, level) {
+		m.chaseLastKnown(level)
 		return
 	}
 
@@ -44,44 +55,20 @@ func (c *CasterBehavior) Update(m *Monster, p *Player, level *levels.Level) {
 	// positions on screen, not lagging integer tile coords.
 	dist := m.Pos().DistTo(p.Pos())
 
-	// Trigger check.
-	if !c.Triggered {
-		if dist <= float64(c.TriggerRadius) {
-			c.Triggered = true
-		} else {
-			return
-		}
-	}
-
-	c.CastCounter++
-
 	// Too close — retreat.
 	if dist < float64(c.FleeRange) {
 		c.retreat(m, p, level)
 		return
 	}
 
-	// In range — cast spell.
+	// In range — wind up a spell.
 	if dist <= float64(c.AttackRange) {
-		if c.CastCounter >= c.CastCooldown {
-			c.CastCounter = 0
-			// Body to body, in world space: the same points the fireball's
-			// hit test and its sprite use.
-			from, to := m.Pos().BodyCenter(), p.Pos().BodyCenter()
-			m.PendingSpells = append(m.PendingSpells, PendingSpellCast{
-				SpellName: c.SpellName,
-				OriginX:   from.X,
-				OriginY:   from.Y,
-				TargetX:   to.X,
-				TargetY:   to.Y,
-				Damage:    m.Damage,
-			})
-		}
+		m.BeginAttack(p, level)
 		return
 	}
 
 	// Out of range — chase to get in range.
-	m.BasicChaseLogic(p, level)
+	m.chaseLastKnown(level)
 }
 
 // retreat tries to move the caster away from the player.

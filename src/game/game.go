@@ -1,6 +1,7 @@
 package game
 
 import (
+	"time"
 	"dungeoneer/coords"
 	gaudio "dungeoneer/audio"
 	"dungeoneer/constants"
@@ -9,11 +10,11 @@ import (
 	"dungeoneer/entities"
 	"dungeoneer/fov"
 	"dungeoneer/hud"
+	"dungeoneer/inventory"
 	"dungeoneer/items"
 	"dungeoneer/leveleditor"
 	"dungeoneer/levels"
 	"dungeoneer/menumanager"
-	"dungeoneer/pathing"
 	"dungeoneer/progression"
 	"dungeoneer/spells"
 	"dungeoneer/sprites"
@@ -51,6 +52,8 @@ type Game struct {
 
 	offscreen              *ebiten.Image
 	hoverTileX, hoverTileY int
+	hoverPathKey           [4]int // player tile + hover tile the path preview was built for
+	hoverPathAge           int    // ticks since the path preview was last rebuilt
 	spriteSheet            *sprites.SpriteSheet
 	highlightImage         *ebiten.Image
 	editor                 *leveleditor.Editor
@@ -89,6 +92,7 @@ type Game struct {
 	GodMode         bool // infinite HP
 	InfMana         bool // infinite mana
 	ShowCombatDebug bool // combat state overlay (dev menu)
+	ShowDebugText   bool // FPS / camera readout in the top-left corner (dev menu)
 
 	RaycastWalls             []fov.Line
 	ShowRays                 bool
@@ -131,6 +135,16 @@ type Game struct {
 	CurrentBoss        *entities.Boss
 	BossBar            *hud.BossHealthBar
 	BossRoom           *levels.Room // arena room on boss floor
+
+	// Vault is the current floor's stair-linked side room (vault.game.go); nil
+	// when the floor has none.
+	Vault       *Vault
+	stairsArmed bool
+
+	// Dynamic lighting (lighting.game.go).
+	lights     []floorLight
+	lightBuf   []float32     // light props' colour per tile this frame, 3 per tile
+	lightLevel *levels.Level // level the lights were built for
 
 	// Event system (event_room.go)
 	ActiveEvent *EventDef    // set when player enters an event room; nil = no active event
@@ -179,6 +193,7 @@ type Game struct {
 	camPanTargetY float64
 	camPanTimer   float64
 	camPanHold    float64 // countdown after pan completes before combat starts
+	camRecenter   bool    // glide the camera back to the player (set when the boss intro ends)
 
 	// Boss floor announcement overlay: counts down from 240 when a boss floor is entered.
 	bossFloorAnnouncement int
@@ -199,6 +214,9 @@ type Game struct {
 	KillStreak      int
 	AutoAttackTimer float64
 	IsAutoAttacking bool
+
+	// Auto is the developer playtest bot (autoplay.go); nil in normal play.
+	Auto *AutoPlay
 }
 
 const (
@@ -286,8 +304,8 @@ func NewGame(testLevel, screenshotFile string) (*Game, error) {
 		currentWorld:    world,
 		currentLevel:    l,
 		isPaused:        false,
-		camScale:        1,
-		camScaleTo:      1,
+		camScale:        1.5,
+		camScaleTo:      1.5,
 		minCamScale:     0.12,
 		mousePanX:       math.MinInt32,
 		mousePanY:       math.MinInt32,
@@ -305,7 +323,6 @@ func NewGame(testLevel, screenshotFile string) (*Game, error) {
 		State:           StateMainMenu,
 		DeltaTime:       1.0 / 60.0,
 		camSmooth:       0.1,
-		SpellDebug:      true,
 		Controls:        controls.New(),
 	}
 	g.Options = LoadOptions()
@@ -605,10 +622,29 @@ func (g *Game) AddItemToPlayer(it *items.Item) bool {
 		if it.FlavorLine != "" {
 			g.pendingToasts = append(g.pendingToasts, it.FlavorLine)
 		}
+		g.discoverArtifact(it)
+		g.autoEquipArtifact(it)
 		return true
 	}
 	g.ShowHint("Inventory full")
 	return false
+}
+
+// discoverArtifact adds a picked-up artifact to the permanent collection, so it
+// can be chosen on the loadout screen in every later run. Finding artifacts in
+// the dungeon is the only way the collection grows.
+func (g *Game) discoverArtifact(it *items.Item) {
+	if g.Meta == nil || it == nil || it.ItemTemplate == nil || !it.IsArtifact {
+		return
+	}
+	if !g.Meta.UnlockArtifact(it.ID) {
+		return
+	}
+	SaveMeta(g.Meta)
+	g.pendingToasts = append(g.pendingToasts, "Artifact discovered: "+it.Name+" - added to your library")
+	if g.Audio != nil {
+		g.Audio.PlaySFX(gaudio.SFXPurchase)
+	}
 }
 
 // spawnItemDrop places an item into the world at the given tile.
@@ -649,6 +685,77 @@ func (g *Game) pickupItemsAt(x, y int) {
 			}
 		}
 	}
+}
+
+// lootRadius is how close (tiles) the player must be to a drop to collect it.
+// A ranged build kills from eight tiles away; having to stand on the exact
+// tile of every corpse made loot a chore and easy to miss.
+const lootRadius = 1.6
+
+// pickupItemsNear collects loot within lootRadius that the player can see.
+// Items the player dropped on purpose are left alone (see ItemDrop.Dropped).
+func (g *Game) pickupItemsNear() {
+	if g.player == nil || g.player.Inventory == nil || len(g.ItemDrops) == 0 {
+		return
+	}
+	px, py := g.player.BodyX(), g.player.BodyY()
+	for i := len(g.ItemDrops) - 1; i >= 0; i-- {
+		d := g.ItemDrops[i]
+		if d.Dropped {
+			continue
+		}
+		dx, dy := float64(d.TileX)+0.5-px, float64(d.TileY)+0.5-py
+		if dx*dx+dy*dy > lootRadius*lootRadius {
+			continue
+		}
+		if !g.hasLineOfSight(g.player.TileX, g.player.TileY, d.TileX, d.TileY) {
+			continue
+		}
+		if _, _, free := inventory.FirstEmpty(g.player.Inventory); !free && !d.Item.Stackable {
+			continue // bag is full: leave it lying there without nagging every tick
+		}
+		g.pickupItemsAt(d.TileX, d.TileY)
+		return // the slice changed; take the rest next tick
+	}
+}
+
+// autoEquipArtifact puts a newly found artifact straight into a free
+// equipment slot during a run, so finding one changes the build at once: its
+// skill appears on the bar, or its passive starts working. With no free slot
+// it stays in the bag for the player to swap in by hand.
+func (g *Game) autoEquipArtifact(it *items.Item) {
+	p := g.player
+	if p == nil || it == nil || it.ItemTemplate == nil || !it.IsArtifact {
+		return
+	}
+	if g.RunState == nil || !g.RunState.Active {
+		return
+	}
+	for _, worn := range p.Equipment {
+		if worn != nil && worn.ID == it.ID {
+			return
+		}
+	}
+	if it.GrantsAbility != "" && p.HasAbility(it.GrantsAbility) {
+		return
+	}
+	for _, slot := range entities.EquipmentSlotOrder {
+		if p.Equipment[slot] != nil {
+			continue
+		}
+		if !p.RemoveItemByID(it.ID) {
+			return
+		}
+		p.Equipment[slot] = items.NewItem(it.ID)
+		p.RefreshAbilities()
+		if g.Meta != nil && g.Meta.Upgrades["innate_dash"] > 0 {
+			p.Abilities["dash"] = true
+		}
+		p.RecalculateStats()
+		g.pendingToasts = append(g.pendingToasts, "Equipped "+it.Name)
+		return
+	}
+	g.pendingToasts = append(g.pendingToasts, it.Name+" is in your bag - no free slot (Tab)")
 }
 
 // cartesianToIso returns the blit origin (top-left) of a tile-sized sprite cell
@@ -808,6 +915,11 @@ func (g *Game) stairPlaced(x, y int, spriteID string) {
 //This function might be useful for those who want to modify this example.
 
 func (g *Game) Update() error {
+	if g.Auto != nil {
+		g.Auto.step(g)
+		start := time.Now()
+		defer func() { g.Auto.afterUpdate(time.Since(start)) }()
+	}
 	if g.hintTimer > 0 {
 		g.hintTimer--
 	}
@@ -880,6 +992,7 @@ func (g *Game) updateCameraPan(dt float64) {
 			g.camPanHold -= dt
 			if g.camPanHold <= 0 {
 				g.camPanActive = false
+				g.camRecenter = true
 				g.activateBoss()
 			}
 		} else {
@@ -901,15 +1014,27 @@ func (g *Game) updateCameraFollow() {
 	if g.player == nil {
 		return
 	}
+	// The boss intro owns the camera while it pans to the boss.
+	if g.camPanActive {
+		return
+	}
 	mc := g.player.MoveController
 	moving := mc.Moving || len(mc.Path) > 0 || mc.VelocityX != 0 || mc.VelocityY != 0
-	if !moving {
+	if !moving && !g.camRecenter {
 		return
 	}
 
 	isoX, isoY := g.cartesianToIso(mc.InterpX, mc.InterpY)
 	targetX := isoX
 	targetY := -isoY
+	if g.camRecenter {
+		// Returning from the boss intro: glide back even if the player is
+		// standing still, then hand control back to the normal follow.
+		dx, dy := targetX-g.camX, targetY-g.camY
+		if dx*dx+dy*dy < 4 {
+			g.camRecenter = false
+		}
+	}
 
 	g.camX += (targetX - g.camX) * g.camSmooth
 	g.camY += (targetY - g.camY) * g.camSmooth
@@ -1011,6 +1136,13 @@ func (g *Game) updatePlaying() error {
 	// Handle controls (mouse, keys, etc.)
 	g.handleInput()
 
+	// The world waits while the player is reading a dialogue or an event
+	// choice, and while the screen fades out to the next floor. Monsters used
+	// to keep attacking through all three.
+	if g.worldPaused() {
+		return nil
+	}
+
 	// Tick combat adapter (auto-attack state, momentum, status).
 	if g.CombatAdapt != nil {
 		g.CombatAdapt.ProcessTick(g, g.DeltaTime)
@@ -1069,14 +1201,13 @@ func (g *Game) updatePlaying() error {
 
 	// Path preview update (mouse hover A*)
 	if g.player != nil {
-		path := pathing.AStar(g.currentLevel, g.player.TileX, g.player.TileY, g.hoverTileX, g.hoverTileY)
-		g.player.PathPreview = path
 		prevX, prevY := g.lastPlayerTileX, g.lastPlayerTileY
 		g.player.Update(g.currentLevel, g.DeltaTime)
 		if g.player.TileX != prevX || g.player.TileY != prevY {
 			g.pickupItemsAt(g.player.TileX, g.player.TileY)
 			g.lastPlayerTileX, g.lastPlayerTileY = g.player.TileX, g.player.TileY
 		}
+		g.pickupItemsNear()
 		g.updateCameraFollow()
 
 		// Dev cheats.
@@ -1109,6 +1240,9 @@ func (g *Game) updatePlaying() error {
 		if g.HeroPanel != nil {
 			g.HeroPanel.Update()
 		}
+		if !g.IsInHub {
+			g.updateStairs()
+		}
 		// Check layer links
 		if g.layerSwitchCooldown <= 0 {
 			for _, link := range g.currentWorld.Stairwells {
@@ -1132,8 +1266,14 @@ func (g *Game) updatePlaying() error {
 
 	// Monsters
 	for _, m := range g.Monsters {
+		wasDead := m.IsDead
 		m.Update(g.player, g.currentLevel)
+		if !wasDead && m.DiedFromEffect {
+			m.DiedFromEffect = false
+			g.handleMonsterDeath(m)
+		}
 	}
+	entities.SpreadAlerts(g.Monsters, g.currentLevel)
 	g.checkEnemyIntros()
 
 	// Tick death fade-out for recently killed monsters.
@@ -1246,6 +1386,18 @@ func (g *Game) updatePlaying() error {
 	g.handleDamageNumbers()
 	g.handleHealNumbers()
 	return nil
+}
+
+// worldPaused reports whether gameplay should hold still this tick: a dialogue
+// or event panel has the player's attention, or the floor is fading out.
+func (g *Game) worldPaused() bool {
+	if g.DialoguePanel != nil && g.DialoguePanel.Active {
+		return true
+	}
+	if eventPanelOpen && g.ActiveEvent != nil {
+		return true
+	}
+	return g.Transition != nil && g.Transition.Leaving()
 }
 
 func (g *Game) getOrCreateOffscreen(size image.Point) *ebiten.Image {

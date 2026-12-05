@@ -786,6 +786,9 @@ func (g *Game) spawnFloorChests(ctx FloorContext) {
 	if g.ExitEntity != nil {
 		avoid[[2]int{g.ExitEntity.TileX, g.ExitEntity.TileY}] = true
 	}
+	if g.Vault != nil {
+		avoid[[2]int{g.Vault.Link.AX, g.Vault.Link.AY}] = true
+	}
 	for _, room := range rooms {
 		x, y := findWalkableInRoom(g.currentLevel, room, avoid)
 		if x < 0 {

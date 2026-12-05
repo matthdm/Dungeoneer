@@ -776,6 +776,15 @@ func (p *Player) RecalculateStats() {
 	equip.LuckMod += setMod.LuckMod
 
 	p.MaxHP = 100 + (p.Stats.Vitality+p.TempModifiers.VitalityMod+equip.VitalityMod)*5
+	// Items list "+N Max HP" as a flat amount; it used to be shown and ignored.
+	for _, it := range p.Equipment {
+		if it != nil {
+			p.MaxHP += it.Stats["MaxHP"]
+		}
+	}
+	if p.MaxHP < 1 {
+		p.MaxHP = 1
+	}
 	p.MaxMana = 20 + (p.Stats.Intelligence+p.TempModifiers.IntelligenceMod+equip.IntelligenceMod)*5
 	p.Damage = 5 + (p.Stats.Strength+equip.StrengthMod)*2
 	p.AttackRate = 60 - (p.Stats.Dexterity+equip.DexterityMod)*2

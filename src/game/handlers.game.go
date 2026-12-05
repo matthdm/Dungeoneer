@@ -228,13 +228,20 @@ func (g *Game) handleHoverTile() {
 	ground := g.cursorGround()
 	g.hoverTileX, g.hoverTileY = ground.TileX(), ground.TileY()
 
-	// Update path preview
+	// Update path preview. The path only changes when one of its ends does;
+	// the periodic refresh picks up doors opening and closing.
 	if g.player != nil {
-		path := pathing.AStar(g.currentLevel, g.player.TileX, g.player.TileY, g.hoverTileX, g.hoverTileY)
-		if len(path) > 0 {
-			g.player.PathPreview = path
-		} else {
-			g.player.PathPreview = nil
+		key := [4]int{g.player.TileX, g.player.TileY, g.hoverTileX, g.hoverTileY}
+		g.hoverPathAge++
+		if key != g.hoverPathKey || g.hoverPathAge >= 30 {
+			g.hoverPathKey = key
+			g.hoverPathAge = 0
+			path := pathing.AStar(g.currentLevel, key[0], key[1], key[2], key[3])
+			if len(path) > 0 {
+				g.player.PathPreview = path
+			} else {
+				g.player.PathPreview = nil
+			}
 		}
 	}
 }
@@ -318,9 +325,21 @@ func (g *Game) handleInputPlaying() {
 		return
 	}
 
+	// The event panel reads its own keys (event_room.go); W/S must not also
+	// walk the player around behind it.
+	if eventPanelOpen && g.ActiveEvent != nil {
+		return
+	}
+	if g.Transition != nil && g.Transition.Leaving() {
+		return
+	}
+
 	if g.InventoryScreen != nil && g.InventoryScreen.Active {
 		g.InventoryScreen.Update(g.player, g.ShowHint, func(it *items.Item) {
 			g.spawnItemDrop(it, g.player.TileX, g.player.TileY)
+			if n := len(g.ItemDrops); n > 0 {
+				g.ItemDrops[n-1].Dropped = true
+			}
 		})
 		return
 	}
@@ -341,6 +360,9 @@ func (g *Game) handleInputPlaying() {
 		}
 		if chest := g.findNearbyChest(); chest != nil {
 			g.openChest(chest)
+			return
+		}
+		if g.interactNearbyDoor() {
 			return
 		}
 	}
@@ -395,19 +417,83 @@ func (g *Game) handleDoorInteract() {
 	if g.hintTimer == 0 {
 		switch tile.DoorState {
 		case 3:
-			g.ShowHintAt("Locked door. Press Q to unlock", hx, hy)
+			g.ShowHintAt("Locked door. Press E to unlock", hx, hy)
 		case 2:
-			g.ShowHintAt("Closed door. Click to open", hx, hy)
+			g.ShowHintAt("Closed door. E or click to open", hx, hy)
 		case 1:
 			g.ShowHintAt("Open door. Click to close", hx, hy)
 		default:
-			g.ShowHintAt("Closed door. Click to open", hx, hy)
+			g.ShowHintAt("Closed door. E or click to open", hx, hy)
 		}
 	}
 	if tile.DoorState == 3 && inpututil.IsKeyJustPressed(ebiten.KeyQ) {
 		if g.unlockDoor(g.hoverTileX, g.hoverTileY) {
 			g.ShowHintAt("Door unlocked", hx, hy)
 		}
+	}
+}
+
+// doorNeedsOpening reports whether the tile holds a door that is shut, and
+// whether that door is locked.
+func (g *Game) doorNeedsOpening(x, y int) (shut, locked bool) {
+	if g.currentLevel == nil || !g.isValidTile(x, y) {
+		return false, false
+	}
+	tile := g.currentLevel.Tile(x, y)
+	if tile == nil || !tile.HasTag(tiles.TagDoor) || tile.DoorState == 1 {
+		return false, false
+	}
+	if tile.DoorState == 0 && g.currentLevel.IsWalkable(x, y) {
+		return false, false // unresolved door that already lets the player through
+	}
+	return true, tile.DoorState == 3
+}
+
+// interactNearbyDoor opens (or unlocks) the shut door closest to the player,
+// if one is within reach. It is the keyboard way to open a door; clicking the
+// door still works. Returns whether a door was opened.
+func (g *Game) interactNearbyDoor() bool {
+	if g.player == nil || g.currentLevel == nil {
+		return false
+	}
+	px, py := g.player.BodyX(), g.player.BodyY()
+	bestX, bestY, bestD := 0, 0, -1.0
+	for dy := -2; dy <= 2; dy++ {
+		for dx := -2; dx <= 2; dx++ {
+			x, y := g.player.TileX+dx, g.player.TileY+dy
+			if shut, _ := g.doorNeedsOpening(x, y); !shut {
+				continue
+			}
+			ddx, ddy := float64(x)+0.5-px, float64(y)+0.5-py
+			d := ddx*ddx + ddy*ddy
+			if d > 1.8*1.8 {
+				continue
+			}
+			if bestD < 0 || d < bestD {
+				bestX, bestY, bestD = x, y, d
+			}
+		}
+	}
+	if bestD < 0 {
+		return false
+	}
+	if _, locked := g.doorNeedsOpening(bestX, bestY); locked {
+		return g.unlockDoor(bestX, bestY)
+	}
+	return g.openDoor(bestX, bestY)
+}
+
+// bumpOpenDoor opens an unlocked door the player is walking into, so moving
+// through the dungeon does not mean stopping to click every door.
+func (g *Game) bumpOpenDoor(dirX, dirY float64) {
+	mag := math.Hypot(dirX, dirY)
+	if mag == 0 || g.player == nil {
+		return
+	}
+	x := int(math.Floor(g.player.BodyX() + dirX/mag*0.8))
+	y := int(math.Floor(g.player.BodyY() + dirY/mag*0.8))
+	if shut, locked := g.doorNeedsOpening(x, y); shut && !locked {
+		g.openDoor(x, y)
 	}
 }
 
@@ -451,6 +537,7 @@ func (g *Game) handlePlayerVelocity() {
 		// and producing a rubberband. The target itself stays selected (HUD
 		// panel/ring persist) — only the forced chase/auto-attack stops.
 		g.IsAutoAttacking = false
+		g.bumpOpenDoor(dx, dy)
 		g.player.MoveController.SetVelocityFromInput(dx, dy)
 		g.player.MoveController.Mode = movement.VelocityMode
 		mag := math.Hypot(dx, dy)

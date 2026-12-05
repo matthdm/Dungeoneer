@@ -85,7 +85,20 @@ func (g *Game) buildDevEntries() []ui.DevEntry {
 		},
 
 		// ── Debug Overlays ─────────────────────────────────────────────────
+		{Label: "PLAYTEST", IsHeader: true},
+		{
+			// Plays on the real save. For a throwaway save use autoplay.bat.
+			Label:    "Autoplay Bot (uses real save)",
+			IsActive: func() bool { return g.Auto != nil },
+			Toggle:   func() { g.ToggleAutoplay() },
+		},
+
 		{Label: "DEBUG OVERLAYS", IsHeader: true},
+		{
+			Label:    "FPS / Camera Readout",
+			IsActive: func() bool { return g.ShowDebugText },
+			Toggle:   func() { g.ShowDebugText = !g.ShowDebugText },
+		},
 		{
 			Label:    "Throat Valid",
 			IsActive: func() bool { return g.ShowThroatValid },

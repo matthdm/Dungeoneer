@@ -6,19 +6,19 @@ import (
 	"math/rand"
 )
 
+// RoamingWanderBehavior wanders at random until the monster's senses pick the
+// player up, then chases.
 type RoamingWanderBehavior struct {
-	MoveCooldown  int
-	Counter       int
-	Triggered     bool
-	TriggerRadius int
+	MoveCooldown int
+	Counter      int
 }
 
+// NewRoamingWanderBehavior creates a RoamingWanderBehavior. The radius is no
+// longer used: when the monster engages is decided by its Awareness senses.
 func NewRoamingWanderBehavior(radius int) *RoamingWanderBehavior {
 	return &RoamingWanderBehavior{
-		MoveCooldown:  10,
-		Counter:       0,
-		TriggerRadius: radius,
-		Triggered:     false,
+		MoveCooldown: 10,
+		Counter:      0,
 	}
 }
 
@@ -45,42 +45,36 @@ func NewRoamingMonster(ss *sprites.SpriteSheet) []*Monster {
 }
 
 func (r *RoamingWanderBehavior) Update(m *Monster, p *Player, level *levels.Level) {
-	if m.IsDead || m.Moving {
+	if m.IsDead || m.alertRoutine(level) {
+		return
+	}
+	if m.Awareness.State == AlertEngaged {
+		m.chaseLastKnown(level)
+		return
+	}
+	if m.Moving {
 		return
 	}
 
-	if !r.Triggered {
-		dx := m.TileX - p.TileX
-		dy := m.TileY - p.TileY
-		if dx*dx+dy*dy <= r.TriggerRadius*r.TriggerRadius {
-			r.Triggered = true
-			return // wait 1 frame before chasing
-		}
-
-		// Roaming logic
-		r.Counter++
-		if r.Counter < r.MoveCooldown {
-			return
-		}
-		r.Counter = 0
-
-		directions := []struct{ X, Y int }{
-			{0, -1}, {0, 1}, {-1, 0}, {1, 0},
-		}
-		rand.Shuffle(len(directions), func(i, j int) {
-			directions[i], directions[j] = directions[j], directions[i]
-		})
-		for _, d := range directions {
-			newX := m.TileX + d.X
-			newY := m.TileY + d.Y
-			if level.IsWalkable(newX, newY) {
-				m.MoveTo(newX, newY)
-				break
-			}
-		}
+	// Roaming logic
+	r.Counter++
+	if r.Counter < r.MoveCooldown {
 		return
 	}
+	r.Counter = 0
 
-	// Chase logic
-	m.BasicChaseLogic(p, level)
+	directions := []struct{ X, Y int }{
+		{0, -1}, {0, 1}, {-1, 0}, {1, 0},
+	}
+	rand.Shuffle(len(directions), func(i, j int) {
+		directions[i], directions[j] = directions[j], directions[i]
+	})
+	for _, d := range directions {
+		newX := m.TileX + d.X
+		newY := m.TileY + d.Y
+		if level.IsWalkable(newX, newY) {
+			m.MoveTo(newX, newY)
+			break
+		}
+	}
 }

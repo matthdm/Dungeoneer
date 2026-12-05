@@ -75,6 +75,7 @@ func (g *Game) loadHub() {
 	// Clear run state
 	g.Monsters = []*entities.Monster{}
 	g.ItemDrops = []*entities.ItemDrop{}
+	g.Vault = nil
 	g.ActiveSpells = []spells.Spell{}
 	g.MonsterProjectiles = nil
 	g.ExitEntity = nil
@@ -311,6 +312,23 @@ func (g *Game) resetPlayerForHub() {
 	g.player.EquipStarter()
 
 	// Apply permanent meta-progression upgrades so hub stats reflect earned bonuses.
+	g.applyMetaUpgrades()
+
+	g.player.HP = g.player.MaxHP
+	g.player.Mana = g.player.MaxMana
+}
+
+// applyMetaUpgrades sets the player's base stats to the level-1 defaults plus
+// every purchased permanent upgrade. It starts from the defaults each time, so
+// calling it twice (returning to the hub, then starting a run) cannot stack
+// the same upgrade twice. Only call it while the player is level 1.
+func (g *Game) applyMetaUpgrades() {
+	if g.player == nil {
+		return
+	}
+	g.player.Stats = entities.BaseStats{
+		Strength: 1, Dexterity: 1, Vitality: 1, Intelligence: 1, Luck: 1,
+	}
 	if g.Meta != nil {
 		for _, def := range UpgradeRegistry {
 			level := g.Meta.Upgrades[def.ID]
@@ -319,30 +337,24 @@ func (g *Game) resetPlayerForHub() {
 			}
 		}
 	}
-
-	g.player.HP = g.player.MaxHP
-	g.player.Mana = g.player.MaxMana
+	g.player.RecalculateStats()
 }
 
-// StartRun begins a new dungeon run from the hub.
+// StartRun opens the loadout screen; the run itself begins in launchRun once
+// the player confirms. Nothing is spent or recorded before that, so backing
+// out of the loadout screen leaves the save untouched.
 func (g *Game) StartRun() {
+	g.beginRunWithLoadout()
+}
+
+// launchRun commits to a new run: counts it, applies upgrades and shop
+// purchases, equips the chosen loadout and generates floor 1.
+func (g *Game) launchRun() {
 	g.Meta.RunCount++
 
 	// Apply meta-progression upgrades to the player before the run begins.
 	if g.player != nil {
-		for _, def := range UpgradeRegistry {
-			level := g.Meta.Upgrades[def.ID]
-			if level > 0 && def.ID != "innate_dash" {
-				def.Apply(g.player, level)
-			}
-		}
-		// Apply innate_dash separately (grants ability directly).
-		if g.Meta.Upgrades["innate_dash"] > 0 {
-			if g.player.Abilities == nil {
-				g.player.Abilities = make(map[string]bool)
-			}
-			g.player.Abilities["dash"] = true
-		}
+		g.applyMetaUpgrades()
 		// Give items purchased in the hub shop this run.
 		for _, itemID := range g.Meta.ShopPurchases {
 			if _, ok := items.Registry[itemID]; ok {
@@ -356,7 +368,9 @@ func (g *Game) StartRun() {
 
 	SaveMeta(g.Meta)
 	if g.EchoRecorder != nil && g.Meta != nil {
-		g.EchoRecorder.Start(g.Meta.CompletedRuns)
+		// RunCount is unique per run. CompletedRuns only changes on a win, so
+		// every death between two wins used to overwrite the same echo file.
+		g.EchoRecorder.Start(g.Meta.RunCount)
 	}
 	// Compute dungeon mood from player behavior profile.
 	if g.Meta != nil {
@@ -369,7 +383,18 @@ func (g *Game) StartRun() {
 	}
 	g.RunState = NewRunState(DefaultRunFloors)
 	g.seedNPCPhaseFlags()
-	g.beginRunWithLoadout()
+	g.IsInHub = false
+	g.FullBright = false
+	g.KillStreak = 0
+	g.TargetedMonster = nil
+	g.IsAutoAttacking = false
+	g.equipArtifactLoadout()
+	if g.player != nil {
+		// The loadout changes max HP and mana; start the run topped up.
+		g.player.HP = g.player.MaxHP
+		g.player.Mana = g.player.MaxMana
+	}
+	g.startFloor(1)
 }
 
 // seedNPCPhaseFlags initialises per-run QuestFlags from MetaSave at run start.
@@ -541,6 +566,12 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 	// Tag rooms for semantic placement (must run after boss setup).
 	levels.TagRooms(lvl, spawnX, spawnY, exitX, exitY, isBossFloor)
 
+	// Dress the rooms (lights, statues, floor marks) before anything is
+	// spawned, so spawns land around the props.
+	g.decorateFloor(ctx)
+	g.buildVault(ctx)
+	g.rebuildLights()
+
 	// Spawn monsters using encounter template system (falls back to legacy if needed)
 	g.spawnEncounterMonsters(ctx)
 
@@ -558,6 +589,7 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 	// Spawn chests in treasure rooms
 	g.Chests = []*entities.Chest{}
 	g.spawnFloorChests(ctx)
+	g.populateVault(ctx)
 
 	// Reset camera and FOV
 	snapIsoX, snapIsoY := g.cartesianToIso(float64(spawnX), float64(spawnY))
@@ -574,15 +606,28 @@ func (g *Game) startFloorWithContext(ctx FloorContext) {
 	}
 }
 
+// floorRestHealPct is the share of max HP restored on descending a floor.
+const floorRestHealPct = 25
+
 // advanceFloor moves to the next floor or triggers victory.
 // Uses a fade-out→floor load→fade-in transition when Transition is available.
 func (g *Game) advanceFloor() {
+	if g.Transition != nil && g.Transition.Active() {
+		// Already fading to the next floor. Without this, every extra press of
+		// the interact key during the fade counted another cleared floor.
+		return
+	}
 	g.RunState.FloorsCleared++
 	if g.RunState.IsLastFloor() {
 		g.endRunVictory()
 		return
 	}
 	nextFloor := g.RunState.CurrentFloor + 1
+	// Catch your breath on the stairs: there is no other healing in a run
+	// yet, so without this every floor only ever wore the player down.
+	if g.player != nil {
+		g.player.Heal(g.player.MaxHP * floorRestHealPct / 100)
+	}
 	if g.Transition != nil {
 		g.Transition.Start(func() {
 			g.startFloor(nextFloor)
@@ -986,26 +1031,20 @@ func (g *Game) updateHubInput() {
 // artifact abilities are equipped, and the first floor is generated.
 // If the loadout UI is unavailable it falls back to starting immediately.
 func (g *Game) beginRunWithLoadout() {
-	if g.ArtifactLoadout == nil || g.Meta == nil {
+	if g.Meta == nil {
+		return
+	}
+	if g.ArtifactLoadout == nil {
 		// Fallback: start without loadout screen.
-		g.IsInHub = false
-		g.FullBright = false
-		g.startFloor(1)
+		g.launchRun()
 		return
 	}
 	g.ArtifactLoadout.Open(g.Meta.ArtifactLoadout, g.Meta.ArtifactCollection)
 	g.ArtifactLoadout.OnConfirm = func(loadout [6]string) {
 		g.Meta.ArtifactLoadout = loadout
-		SaveMeta(g.Meta)
-		g.IsInHub = false
-		g.FullBright = false
-		g.equipArtifactLoadout()
-		g.startFloor(1)
+		g.launchRun()
 	}
-	g.ArtifactLoadout.OnCancel = func() {
-		// Player cancelled — stay in hub. RunState was already created; reset it.
-		g.RunState = nil
-	}
+	g.ArtifactLoadout.OnCancel = func() {}
 }
 
 // equipArtifactLoadout reads g.Meta.ArtifactLoadout (6 picks — there is no
@@ -1043,6 +1082,9 @@ func (g *Game) equipArtifactLoadout() {
 		g.player.Equipment[slot] = items.NewItem(artifactID)
 	}
 	g.player.RefreshAbilities()
+	if g.Meta.Upgrades["innate_dash"] > 0 {
+		g.player.Abilities["dash"] = true
+	}
 	g.player.RecalculateStats()
 
 	// Sync HUD spell slots so the bar is populated before the first frame.

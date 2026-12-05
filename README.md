@@ -115,7 +115,7 @@ _Remaining polish from earlier phases:_
 | **1-6**              | Cast equipped spell slots (ability-gated loadout)                     |
 | **Shift**            | Movement ability (Dash or Blink when unlocked/equipped)               |
 | **F**                | Grapple ability (if unlocked/equipped)                                |
-| **E**                | Interact with objects (doors, NPCs)                                    |
+| **E**                | Interact with objects (doors, NPCs, chests, exits). Walking into an unlocked door also opens it |
 | **Tab**              | Open/close inventory                                                  |
 | **H**                | Open hero panel (stats/progression)                                    |
 | **ESC**              | Open pause menu                                                        |
